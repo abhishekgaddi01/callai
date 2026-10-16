@@ -1,0 +1,78 @@
+import enum
+from datetime import datetime, timezone
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum, Text, Float
+from sqlalchemy.orm import relationship
+from backend.app.core.database import Base
+
+class CallStatus(str, enum.Enum):
+    SCHEDULED = "SCHEDULED"
+    QUEUED = "QUEUED"
+    INITIATING = "INITIATING"
+    IN_PROGRESS = "IN_PROGRESS"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+class CallSchedule(Base):
+    __tablename__ = "call_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id = Column(Integer, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    message_id = Column(Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True)
+    audio_asset_id = Column(Integer, ForeignKey("audio_assets.id", ondelete="SET NULL"), nullable=True)
+    
+    # Schedule Parameters
+    scheduled_time = Column(DateTime(timezone=True), nullable=False, index=True)
+    timezone = Column(String(64), default="Asia/Kolkata", nullable=False)
+    status = Column(Enum(CallStatus), default=CallStatus.SCHEDULED, nullable=False, index=True)
+    
+    # Voice & Language
+    language = Column(String(10), default="en", nullable=False)
+    voice_identifier = Column(String(100), default="alloy", nullable=False)
+    
+    # Retries and provider link
+    attempts_count = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=3, nullable=False)
+    telephony_session_id = Column(String(128), nullable=True, index=True)
+    
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    user = relationship("User", back_populates="schedules")
+    contact = relationship("Contact", back_populates="schedules")
+    message = relationship("Message", back_populates="schedules")
+    audio_asset = relationship("AudioAsset", back_populates="schedules")
+    call_log = relationship("CallLog", back_populates="schedule", uselist=False)
+
+class CallLog(Base):
+    __tablename__ = "call_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    schedule_id = Column(Integer, ForeignKey("call_schedules.id", ondelete="SET NULL"), nullable=True, unique=True)
+    contact_id = Column(Integer, ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True)
+    message_id = Column(Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True)
+    
+    # Telephony Details
+    recipient_phone = Column(String(32), nullable=False)
+    telephony_provider = Column(String(64), default="mock", nullable=False)
+    telephony_call_sid = Column(String(128), nullable=True, index=True)
+    
+    status = Column(Enum(CallStatus), default=CallStatus.COMPLETED, nullable=False, index=True)
+    duration_seconds = Column(Float, default=0.0, nullable=False)
+    failure_reason = Column(Text, nullable=True)
+    
+    # AI Transcription & Summary
+    transcript = Column(Text, nullable=True)
+    summary = Column(Text, nullable=True)
+    action_items = Column(Text, nullable=True) # JSON serialized list of follow-ups
+    
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    ended_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    user = relationship("User", back_populates="call_logs")
+    schedule = relationship("CallSchedule", back_populates="call_log")
+    contact = relationship("Contact", back_populates="call_logs")
+    message = relationship("Message", back_populates="call_logs")

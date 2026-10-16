@@ -1,0 +1,71 @@
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:16-alpine
+    container_name: callmate_db
+    restart: always
+    environment:
+      POSTGRES_USER: callmate
+      POSTGRES_PASSWORD: callmate_secure_password
+      POSTGRES_DB: callmate_ai
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U callmate -d callmate_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis for background queueing
+  redis:
+    image: redis:7-alpine
+    container_name: callmate_redis
+    restart: always
+    ports:
+      - "6379:6379"
+
+  # FastAPI Backend API
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: callmate_backend
+    restart: always
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+asyncpg://callmate:callmate_secure_password@db:5432/callmate_ai
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:-callmate-production-secret-key-32-chars-min}
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-admin@callmate.ai}
+      SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:-ChangeMeInProduction123!}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      TELEPHONY_PROVIDER: ${TELEPHONY_PROVIDER:-mock}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - storage_data:/app/storage/audio
+
+  # Next.js Frontend Application
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
+    container_name: callmate_frontend
+    restart: always
+    environment:
+      NEXT_PUBLIC_API_URL: http://backend:8000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  storage_data:
