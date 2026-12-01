@@ -10,27 +10,35 @@ CallMate AI is built as a production-grade modular monolith adhering strictly to
 
 ```
 AI-callassistant/
-├── backend/                   # FastAPI 0.115+, Python 3.12, async SQLAlchemy 2.0
-│   ├── app/
-│   │   ├── api/v1/            # Auth, Profile, Contacts, Messages, Audio, Calls, Admin, Analytics, Webhooks
-│   │   ├── core/              # Config, Async DB Engine, Security (bcrypt + JWT + HMAC)
-│   │   ├── models/            # User, Contact, Message, AudioAsset, CallSchedule, CallLog, AuditLog, Settings
-│   │   ├── schemas/           # Pydantic v2 validation models
-│   │   ├── services/          # Multilingual AI engine, Telephony adapter, Audio storage, Audit logger
-│   │   ├── worker/            # Durable background call dispatch loop
-│   │   └── main.py            # FastAPI factory with CORS & lifecycles
-│   ├── scripts/               # Super Administrator bootstrap runner
-│   ├── tests/                 # Automated Pytest suite (100% passing)
-│   └── requirements.txt
-├── frontend/                  # Next.js 15.1 (App Router), React 19, TypeScript
-│   ├── src/
-│   │   ├── app/               # Landing, (auth), dashboard, composer, voices, schedules, history, contacts, admin
-│   │   ├── components/        # StatCard, WaveformRecorder, TranscriptModal, EmptyState, Navbar
-│   │   └── lib/               # API client and Auth context
-│   ├── tailwind.config.ts     # Purple-blue SaaS palette and glassmorphism tokens
-│   └── package.json
-├── docker-compose.yml         # Multi-container orchestration (FastAPI, Next.js, Postgres, Redis)
-├── .env.example               # Full configuration template
+├── backend/                   # Independent FastAPI Backend Service (Python 3.12)
+│   ├── app/                   # API routes, Core, Models, Schemas, Services, Worker
+│   ├── scripts/               # Admin bootstrap and migration runners
+│   ├── tests/                 # 22 automated Pytest test suites (100% passing)
+│   ├── Dockerfile             # Self-contained backend Docker image
+│   ├── requirements.txt       # Python dependencies
+│   ├── run.py                 # Backend entrypoint (uvicorn reload)
+│   ├── run_backend.ps1        # 1-click independent backend launcher
+│   ├── run_tests.ps1          # 1-click independent test runner
+│   ├── pytest.ini             # Pytest configuration
+│   ├── README.md              # Dedicated backend documentation
+│   └── .env.example           # Environment template
+│
+├── frontend/                  # Independent Next.js 15 Web Application (TypeScript)
+│   ├── public/                # Static assets, favicons, audio preview files
+│   ├── src/                   # Next.js App router, UI components, context, API client
+│   ├── Dockerfile             # Self-contained multi-stage frontend Docker image
+│   ├── package.json           # Frontend dependencies and scripts
+│   ├── run_frontend.ps1       # 1-click independent frontend launcher
+│   ├── tailwind.config.ts     # Styling and theme tokens
+│   ├── tsconfig.json          # TypeScript configuration
+│   ├── README.md              # Dedicated frontend documentation
+│   └── .env.local.example     # Frontend environment template
+│
+├── docker-compose.yml         # Container orchestration (FastAPI, Next.js, Postgres, Redis)
+├── run_dev.ps1                # Unified 1-click development runner (starts both)
+├── run_tests.ps1              # Unified 1-click test runner (runs all 22 tests)
+├── callmate.db                # SQLite development database
+├── .env.example               # Root environment template
 └── PROJECT_RULES.md           # Architectural rules and security guidelines
 ```
 
@@ -67,64 +75,75 @@ AI-callassistant/
 
 ## 🛠️ Getting Started (Local Development)
 
-### 1. Prerequisites
-- Python 3.12+
-- Node.js 20+ & npm
-
-### 2. Backend Setup
+### 1. Unified 1-Click Development Runner (Starts Both)
 ```powershell
-# Navigate to workspace
-cd AI-callassistant
-
-# Virtual environment is in backend/.venv
-.\backend\.venv\Scripts\activate
-
-# Bootstrap the Super Administrator account
-python -m backend.scripts.bootstrap_admin
-
-# Start FastAPI backend server (Runs on port 8000)
-uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+# From project root:
+.\run_dev.ps1
 ```
+This automatically starts:
+- Python FastAPI Backend on **http://127.0.0.1:8000**
+- Next.js 15 Frontend on **http://localhost:3000**
 
-### 3. Frontend Setup
+---
+
+### 2. Running Backend Independently
 ```powershell
-# In another terminal window:
-cd AI-callassistant/frontend
+cd backend
+.\run_backend.ps1
+```
+Or manually:
+```powershell
+.\backend\.venv\Scripts\Activate.ps1
+cd backend
+python run.py
+```
+- **Backend API:** [http://127.0.0.1:8000](http://127.0.0.1:8000)
+- **Interactive API Docs:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- **Health Check:** [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
 
-# Run Next.js development server (Runs on port 3000)
+---
+
+### 3. Running Frontend Independently
+```powershell
+cd frontend
+.\run_frontend.ps1
+```
+Or manually:
+```powershell
+cd frontend
 npm run dev
 ```
-
-### 4. Access the Application
 - **Web Application:** [http://localhost:3000](http://localhost:3000)
-- **Interactive API Docs:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- **Health Endpoint:** [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
 
 ---
 
 ## 🔑 Default Credentials
 
-- **Super Administrator:**
-  - **Email:** `admin@callmate.ai`
-  - **Password:** `ChangeMeInProduction123!`
-  - *Tip: A one-click "Fill Super Administrator" button is available on the Login screen.*
+- **1 Main Admin (Primary Super Administrator):**
+  - **Email:** `abhishekpatrot30@gmail.com`
+  - **Password:** `Abhi@1234`
+  - *Full platform access: can create Sub-Admins, edit modules, and update the Permissions Matrix.*
 
 ---
 
 ## 🧪 Automated Testing
 
-### Backend Test Suite (Pytest)
+### Unified Test Runner (Pytest)
 ```powershell
-$env:PYTHONPATH="."
-.\backend\.venv\Scripts\pytest.exe -v backend/tests
+# From project root:
+.\run_tests.ps1
+
+# Or from backend directory:
+cd backend
+.\run_tests.ps1
 ```
-**Results:** `5 passed in 3.82s` (100% pass rate: auth, rbac, phone normalization, scheduling, and AI multilingual assistant).
+**Results:** `22 passed in 15.01s` (100% pass rate across auth, rbac, sub-admin management, phone normalization, scheduling, metrics, and multilingual AI).
 
 ### Frontend Production Build
 ```powershell
 npm run build --prefix frontend
 ```
-**Results:** `Compiled successfully in 36.2s • Generating static pages (14/14)` (Zero TypeScript or bundling errors).
+**Results:** `Compiled successfully • Generating static pages (21/21)` (Zero TypeScript or bundling errors).
 
 ---
 

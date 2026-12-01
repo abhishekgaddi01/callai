@@ -31,10 +31,11 @@ class CallSchedule(Base):
     language = Column(String(10), default="en", nullable=False)
     voice_identifier = Column(String(100), default="alloy", nullable=False)
     
-    # Retries and provider link
+    # Retries, rescheduling, and provider link
     attempts_count = Column(Integer, default=0, nullable=False)
     max_attempts = Column(Integer, default=3, nullable=False)
     telephony_session_id = Column(String(128), nullable=True, index=True)
+    rescheduled_from_id = Column(Integer, ForeignKey("call_schedules.id", ondelete="SET NULL"), nullable=True)
     
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
@@ -44,6 +45,7 @@ class CallSchedule(Base):
     message = relationship("Message", back_populates="schedules")
     audio_asset = relationship("AudioAsset", back_populates="schedules")
     call_log = relationship("CallLog", back_populates="schedule", uselist=False)
+    attempts = relationship("CallAttempt", back_populates="schedule", cascade="all, delete-orphan")
 
 class CallLog(Base):
     __tablename__ = "call_logs"

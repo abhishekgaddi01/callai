@@ -25,13 +25,20 @@ class User(Base):
     
     # RBAC & Status
     role = Column(Enum(UserRole), default=UserRole.USER, nullable=False)
+    custom_role = Column(String(64), nullable=True) # e.g. "Operations Manager", "Support Admin", "Billing Admin"
+    allowed_modules = Column(Text, nullable=True) # JSON list e.g. '["Dashboard", "Calls", "Users"]'
     status = Column(Enum(UserStatus), default=UserStatus.ACTIVE, nullable=False)
     is_verified = Column(Boolean, default=True, nullable=False)
+    email_verified = Column(Boolean, default=False, nullable=False)
+    phone_verified = Column(Boolean, default=False, nullable=False)
+    onboarding_completed = Column(Boolean, default=False, nullable=False)
     
     # Preferences
     preferred_language = Column(String(10), default="en", nullable=False) # 'en', 'hi', 'kn'
+    preferred_voice = Column(String(64), default="alloy", nullable=False) # 'alloy', 'kavya', 'aarav', 'custom'
     timezone = Column(String(64), default="Asia/Kolkata", nullable=False)
     notification_preferences = Column(Text, default='{"email": true, "sms": false, "in_app": true}', nullable=False)
+    allow_profile_sharing = Column(Boolean, default=False, nullable=False) # Opt-in for contact discovery
     
     # Audit timestamps
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
@@ -44,3 +51,4 @@ class User(Base):
     audio_assets = relationship("AudioAsset", back_populates="user", cascade="all, delete-orphan")
     schedules = relationship("CallSchedule", back_populates="user", cascade="all, delete-orphan")
     call_logs = relationship("CallLog", back_populates="user", cascade="all, delete-orphan")
+    verification_codes = relationship("VerificationCode", back_populates="user", cascade="all, delete-orphan")

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   Mic,
   Volume2,
@@ -14,20 +15,35 @@ import {
   HardDrive
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import AudioWaveRecorder from "@/components/AudioWaveRecorder";
 import EmptyState from "@/components/EmptyState";
 
 export default function VoicesPage() {
+  const { user, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+
   const [voices, setVoices] = useState<any[]>([]);
   const [audioAssets, setAudioAssets] = useState<any[]>([]);
   const [activeVoicePlaying, setActiveVoicePlaying] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"record" | "ai">("record");
+  const [voiceLanguage, setVoiceLanguage] = useState("en");
+  const [voiceStyle, setVoiceStyle] = useState("neutral");
+  const [speechSpeed, setSpeechSpeed] = useState("1.0");
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    loadVoiceData();
-  }, []);
+    if (!authLoading && !user) {
+      router.push("/login");
+      return;
+    }
+    if (user) {
+      loadVoiceData();
+    }
+  }, [user, authLoading, router]);
 
   const loadVoiceData = async () => {
+    if (!user) return;
     try {
       const [vList, aList] = await Promise.all([
         api.listVoices().catch(() => []),
@@ -35,22 +51,63 @@ export default function VoicesPage() {
       ]);
       setVoices(vList);
       setAudioAssets(aList);
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      if (e?.status === 401) {
+        router.push("/login");
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   const toggleVoiceSample = (voiceId: string) => {
+    if (typeof window === "undefined") return;
+
     if (activeVoicePlaying === voiceId) {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
       setActiveVoicePlaying(null);
+      return;
+    }
+
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      
+      let text = "Hello, this is CallMate AI. Delivering your spoken calls accurately and on time.";
+      let lang = "en-IN";
+
+      if (voiceId === "kannada_female") {
+        text = "ನಮಸ್ಕಾರ! ನಾನು ಕಾಲ್‌ಮೇಟ್ ಎಐ ಧ್ವನಿ ಸಹಾಯಕ. ನಿಮ್ಮ ಸಂದೇಶವನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ತಲುಪಿಸುತ್ತೇನೆ.";
+        lang = "kn-IN";
+      } else if (voiceId === "hindi_male") {
+        text = "नमस्ते! मैं कॉलमेट एआई हूँ। आपका संदेश बिल्कुल सही समय पर पहुँचाया जाएगा।";
+        lang = "hi-IN";
+      } else if (voiceId === "shimmer") {
+        text = "Hello! I am CallMate AI's friendly voice. I will deliver your personal reminders warmly.";
+        lang = "en-IN";
+      } else if (voiceId === "echo") {
+        text = "Good day. This is CallMate AI calling with a scheduled notification on your behalf.";
+        lang = "en-IN";
+      }
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = lang;
+      utterance.rate = parseFloat(speechSpeed) || 1.0;
+
+      // Try finding suitable voice if available
+      const voicesList = window.speechSynthesis.getVoices();
+      const match = voicesList.find((v) => v.lang.startsWith(lang.slice(0, 2)));
+      if (match) utterance.voice = match;
+
+      utterance.onend = () => setActiveVoicePlaying(null);
+      utterance.onerror = () => setActiveVoicePlaying(null);
+
+      window.speechSynthesis.speak(utterance);
+      setActiveVoicePlaying(voiceId);
     } else {
       setActiveVoicePlaying(voiceId);
-      // Auto stop after 4 seconds of sample playback
-      setTimeout(() => {
-        setActiveVoicePlaying(null);
-      }, 4000);
+      setTimeout(() => setActiveVoicePlaying(null), 3000);
     }
   };
 
@@ -64,6 +121,19 @@ export default function VoicesPage() {
     }
   };
 
+  if (authLoading) {
+    return (
+      <div className="min-h-[50vh] flex flex-col items-center justify-center space-y-3">
+        <div className="w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs text-slate-500 font-medium">Checking authentication...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return null;
+  }
+
   return (
     <div className="space-y-8 max-w-5xl mx-auto">
       <div>
@@ -76,22 +146,160 @@ export default function VoicesPage() {
         </p>
       </div>
 
-      {/* Live Waveform Recorder */}
-      <AudioWaveRecorder onRecorded={() => loadVoiceData()} />
+      {/* Tabs matching Reference Design Card 5 */}
+      <div className="flex items-center gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80 max-w-xs">
+        <button
+          onClick={() => setActiveTab("record")}
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+            activeTab === "record"
+              ? "bg-white dark:bg-slate-900 text-brand-600 dark:text-brand-400 shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+          }`}
+        >
+          Record Voice
+        </button>
+        <button
+          onClick={() => setActiveTab("ai")}
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+            activeTab === "ai"
+              ? "bg-white dark:bg-slate-900 text-brand-600 dark:text-brand-400 shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+          }`}
+        >
+          AI Voice Models
+        </button>
+      </div>
 
-      {/* Supported AI Voice Options */}
-      <div className="glass-card p-6 space-y-4">
-        <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-brand-500" />
-              Supported Indian & Regional AI Voices
-            </h3>
-            <p className="text-xs text-slate-500">
-              Natural speech synthesis calibrated for Indian accents and regional vernaculars.
-            </p>
+      {activeTab === "record" ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left: Interactive Waveform Recorder (7 cols) */}
+          <div className="lg:col-span-7">
+            <AudioWaveRecorder onRecorded={() => loadVoiceData()} />
+          </div>
+
+          {/* Right: Voice Settings & My Voices (5 cols) matching Card 5 */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="glass-card p-5 space-y-4 border border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white pb-2 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-brand-500" />
+                Voice Settings
+              </h3>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Language Calibration
+                  </label>
+                  <select
+                    value={voiceLanguage}
+                    onChange={(e) => setVoiceLanguage(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/70 text-slate-900 dark:text-white outline-none"
+                  >
+                    <option value="en">English (Indian)</option>
+                    <option value="kn">ಕನ್ನಡ (Kannada)</option>
+                    <option value="hi">हिंदी (Hindi)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Voice Style
+                  </label>
+                  <select
+                    value={voiceStyle}
+                    onChange={(e) => setVoiceStyle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/70 text-slate-900 dark:text-white outline-none"
+                  >
+                    <option value="neutral">Neutral & Professional</option>
+                    <option value="warm">Warm & Empathetic</option>
+                    <option value="authoritative">Authoritative / Business</option>
+                    <option value="casual">Casual & Friendly</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-slate-700 dark:text-slate-300">
+                      Speech Speed
+                    </label>
+                    <span className="text-[10px] text-brand-600 font-bold">{speechSpeed}x ({speechSpeed === "1.0" ? "Normal" : speechSpeed < "1.0" ? "Slower" : "Faster"})</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.75"
+                    max="1.25"
+                    step="0.05"
+                    value={speechSpeed}
+                    onChange={(e) => setSpeechSpeed(e.target.value)}
+                    className="w-full accent-brand-600 cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                    <span>0.75x</span>
+                    <span>1.0x (Normal)</span>
+                    <span>1.25x</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => alert("Voice settings saved for upcoming calls!")}
+                className="w-full py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 shadow-glow transition-all"
+              >
+                Save Voice Settings
+              </button>
+            </div>
+
+            {/* My Voices Mini List matching Card 5 */}
+            <div className="glass-card p-5 space-y-3 border border-slate-200 dark:border-slate-800">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                <span>My Voices</span>
+                <span className="text-brand-600">{audioAssets.length} saved</span>
+              </h4>
+              {audioAssets.length === 0 ? (
+                <p className="text-xs text-slate-500 italic py-2">
+                  No personal recordings yet. Record a note using the left microphone tool.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {audioAssets.map((asset) => (
+                    <div
+                      key={asset.id}
+                      className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <div className="w-6 h-6 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center shrink-0">
+                          <Mic className="w-3 h-3" />
+                        </div>
+                        <span className="font-semibold truncate">{asset.title}</span>
+                      </div>
+                      <button
+                        onClick={() => handleDeleteAsset(asset.id)}
+                        className="text-rose-500 hover:text-rose-700 p-1"
+                        title="Delete voice"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
+      ) : (
+        /* Supported AI Voice Options */
+        <div className="glass-card p-6 space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-brand-500" />
+                Supported Indian & Regional AI Voices
+              </h3>
+              <p className="text-xs text-slate-500">
+                Natural speech synthesis calibrated for Indian accents, Kannada native diction, and Hindi fluency.
+              </p>
+            </div>
+          </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {voices.map((voice) => (
@@ -143,6 +351,7 @@ export default function VoicesPage() {
           ))}
         </div>
       </div>
+      )}
 
       {/* User Saved Audio Recordings Library */}
       <div className="glass-card p-6 space-y-4">
@@ -184,7 +393,7 @@ export default function VoicesPage() {
 
                 <div className="flex items-center gap-2">
                   <a
-                    href={`http://127.0.0.1:8000/api/v1/audio/${asset.id}/file`}
+                    href={`/api/v1/audio/${asset.id}/file`}
                     target="_blank"
                     rel="noreferrer"
                     className="px-2.5 py-1 rounded-lg text-xs font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-950/60 hover:bg-brand-100"

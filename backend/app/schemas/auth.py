@@ -2,15 +2,19 @@ from typing import Optional
 from pydantic import BaseModel, EmailStr, Field
 
 class UserRegister(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=2, max_length=255)
+    email: EmailStr
     phone: Optional[str] = None
+    password: str = Field(min_length=8, max_length=128)
     preferred_language: str = Field(default="en", pattern="^(en|hi|kn)$")
+    preferred_voice: Optional[str] = Field(default="alloy", max_length=64)
 
 class UserLogin(BaseModel):
-    email: EmailStr
+    # identifier accepts either email or phone number
+    identifier: Optional[str] = None
+    email: Optional[str] = None
     password: str
+    remember_me: bool = False
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -22,6 +26,28 @@ class TokenResponse(BaseModel):
 class TokenRefreshRequest(BaseModel):
     refresh_token: str
 
-class PasswordResetRequest(BaseModel):
+class EmailVerificationRequest(BaseModel):
     email: EmailStr
+    code: str = Field(min_length=4, max_length=32)
+
+class ResendEmailVerificationRequest(BaseModel):
+    email: EmailStr
+
+class PhoneVerificationRequest(BaseModel):
+    phone: str = Field(min_length=10, max_length=32)
+    code: str = Field(min_length=4, max_length=32)
+
+class ResendPhoneOtpRequest(BaseModel):
+    phone: str = Field(min_length=10, max_length=32)
+
+class ForgotPasswordRequest(BaseModel):
+    identifier: str = Field(min_length=3, max_length=255)
+
+class ResetPasswordConfirmRequest(BaseModel):
+    identifier: str
+    code: str = Field(min_length=4, max_length=32)
     new_password: str = Field(min_length=8, max_length=128)
+
+class OnboardingRequest(BaseModel):
+    preferred_language: str = Field(default="en", pattern="^(en|hi|kn)$")
+    preferred_voice: str = Field(default="alloy", max_length=64)

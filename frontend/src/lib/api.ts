@@ -30,7 +30,7 @@ export function removeStoredToken(): void {
   }
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(endpoint: string, options: RequestInit = {}, retries: number = 1): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
   
@@ -47,6 +47,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   try {
     const res = await fetch(url, { ...options, headers });
     
+    // If backend is restarting or transient 500/502/503/504, attempt one retry after 600ms
+    if (!res.ok && res.status >= 500 && retries > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return request<T>(endpoint, options, retries - 1);
+    }
+
     if (res.status === 204) {
       return {} as T;
     }
@@ -54,14 +60,36 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     const data = await res.json().catch(() => ({}));
     
     if (!res.ok) {
-      const message = data.detail || `Request failed with status ${res.status}`;
+      if (res.status === 401 && typeof window !== "undefined" && !endpoint.includes("/auth/")) {
+        removeStoredToken();
+      }
+      let message = "";
+      if (typeof data.detail === "string") {
+        message = data.detail;
+      } else if (Array.isArray(data.detail)) {
+        message = data.detail.map((d: any) => d.msg || JSON.stringify(d)).join(", ");
+      } else if (typeof data.message === "string") {
+        message = data.message;
+      } else if (res.status === 401) {
+        message = "Not authenticated";
+      } else if (res.status === 500) {
+        message = "Backend server error (500). Please ensure the FastAPI backend is running on http://127.0.0.1:8000.";
+      } else if (res.status === 502 || res.status === 503 || res.status === 504) {
+        message = `Backend gateway error (${res.status}). The server might still be starting up or unreachable.`;
+      } else {
+        message = `Request failed with status ${res.status}`;
+      }
       throw new ApiError(res.status, message, data);
     }
     
     return data as T;
   } catch (err: any) {
     if (err instanceof ApiError) throw err;
-    throw new ApiError(500, err.message || "Network error. Please ensure the backend is running.");
+    if (retries > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return request<T>(endpoint, options, retries - 1);
+    }
+    throw new ApiError(500, err.message || "Network error. Please ensure the backend is running on http://127.0.0.1:8000.");
   }
 }
 
@@ -72,14 +100,45 @@ export const api = {
   login: (data: any) => request<any>("/auth/login", { method: "POST", body: JSON.stringify(data) }),
   refresh: (refreshToken: string) => request<any>("/auth/refresh", { method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) }),
   passwordReset: (data: any) => request<any>("/auth/password-reset", { method: "POST", body: JSON.stringify(data) }),
+  verifyEmail: (data: { email: string; code: string }) =>
+    request<any>("/auth/verify-email", { method: "POST", body: JSON.stringify(data) }),
+  resendEmailVerification: (data: { email: string }) =>
+    request<any>("/auth/resend-email-verification", { method: "POST", body: JSON.stringify(data) }),
+  verifyPhone: (data: { phone: string; code: string }) =>
+    request<any>("/auth/verify-phone", { method: "POST", body: JSON.stringify(data) }),
+  resendPhoneOtp: (data: { phone: string }) =>
+    request<any>("/auth/resend-phone-otp", { method: "POST", body: JSON.stringify(data) }),
+  forgotPassword: (data: { identifier: string }) =>
+    request<any>("/auth/forgot-password", { method: "POST", body: JSON.stringify(data) }),
+  resetPasswordConfirm: (data: { identifier: string; code: string; new_password: string }) =>
+    request<any>("/auth/reset-password", { method: "POST", body: JSON.stringify(data) }),
+  completeOnboarding: (data: { preferred_language: string; preferred_voice: string }) =>
+    request<any>("/auth/onboarding", { method: "POST", body: JSON.stringify(data) }),
+  logout: () => request<any>("/auth/logout", { method: "POST" }),
 
   // Profile
   getProfile: () => request<any>("/profile/me"),
   updateProfile: (data: any) => request<any>("/profile/me", { method: "PUT", body: JSON.stringify(data) }),
+  changePassword: (data: { current_password: string; new_password: string }) =>
+    request<any>("/profile/change-password", { method: "POST", body: JSON.stringify(data) }),
+  deleteAccount: (data: { password: string }) =>
+    request<any>("/profile/me", { method: "DELETE", body: JSON.stringify(data) }),
+  exportData: () => request<any>("/profile/export"),
 
   // Contacts
-  listContacts: (search?: string) => request<any[]>(`/contacts${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  listContacts: (search?: string, skip: number = 0, limit: number = 100, sortBy: string = "name", sortOrder: string = "asc") => {
+    const q = new URLSearchParams();
+    if (search) q.append("search", search);
+    if (skip) q.append("skip", skip.toString());
+    if (limit) q.append("limit", limit.toString());
+    if (sortBy) q.append("sort_by", sortBy);
+    if (sortOrder) q.append("sort_order", sortOrder);
+    const qs = q.toString();
+    return request<any[]>(`/contacts${qs ? `?${qs}` : ""}`);
+  },
+  getContactsCount: () => request<{ total: number }>("/contacts/count"),
   createContact: (data: any) => request<any>("/contacts", { method: "POST", body: JSON.stringify(data) }),
+  bulkImportContacts: (contacts: any[]) => request<any>("/contacts/bulk-import", { method: "POST", body: JSON.stringify({ contacts }) }),
   getContact: (id: number) => request<any>(`/contacts/${id}`),
   updateContact: (id: number, data: any) => request<any>(`/contacts/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   deleteContact: (id: number) => request<any>(`/contacts/${id}`, { method: "DELETE" }),
@@ -98,11 +157,42 @@ export const api = {
   uploadAudio: (formData: FormData) => request<any>("/audio/upload", { method: "POST", body: formData }),
   deleteAudio: (id: number) => request<any>(`/audio/${id}`, { method: "DELETE" }),
 
+  // Dashboard
+  getDashboardOverview: () => request<any>("/dashboard/overview"),
+  getDashboardStatistics: () => request<any>("/dashboard/statistics"),
+  getDashboardUpcomingCalls: (limit?: number) =>
+    request<any[]>(`/dashboard/upcoming-calls${limit ? `?limit=${limit}` : ""}`),
+  getDashboardRecentActivity: (limit?: number) =>
+    request<any[]>(`/dashboard/recent-activity${limit ? `?limit=${limit}` : ""}`),
+  getRecentContacts: (limit?: number) =>
+    request<any[]>(`/contacts/recent${limit ? `?limit=${limit}` : ""}`),
+
   // Calls & Schedules
   getCallMetrics: () => request<any>("/calls/metrics"),
   listSchedules: (status?: string) => request<any[]>(`/calls/schedules${status ? `?status_filter=${status}` : ""}`),
   scheduleCall: (data: any) => request<any>("/calls/schedule", { method: "POST", body: JSON.stringify(data) }),
   cancelSchedule: (id: number) => request<any>(`/calls/schedules/${id}`, { method: "DELETE" }),
+  rescheduleCall: (id: number, data: any) => request<any>(`/calls/schedules/${id}/reschedule`, { method: "POST", body: JSON.stringify(data) }),
+  completeLiveCall: (data: any) => request<any>("/calls/live-complete", { method: "POST", body: JSON.stringify(data) }),
+  getCallDetail: (id: number) => request<any>(`/calls/history/${id}`),
+  exportCallHistory: () => request<any>("/calls/export-history"),
+  downloadCallHistoryCsv: async () => {
+    const token = getStoredToken();
+    const headers = new Headers();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const url = `${API_BASE}/calls/export-history`;
+    const res = await fetch(url, { headers });
+    if (!res.ok) throw new ApiError(res.status, "Failed to export call history");
+    const blob = await res.blob();
+    const downloadUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = downloadUrl;
+    a.download = `callmate_history_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(downloadUrl);
+  },
   listCallHistory: (params?: { status?: string; search?: string; limit?: number }) => {
     const q = new URLSearchParams();
     if (params?.status) q.append("status_filter", params.status);
@@ -114,6 +204,9 @@ export const api = {
 
   // Admin
   getAdminMetrics: () => request<any>("/admin/metrics"),
+  getAdminRoles: () => request<any[]>("/admin/roles"),
+  getAdminPermissionsMatrix: () => request<any>("/admin/permissions-matrix"),
+  getServiceHealth: () => request<any>("/admin/health"),
   listUsers: (search?: string, role?: string, status?: string) => {
     const q = new URLSearchParams();
     if (search) q.append("search", search);
@@ -121,11 +214,25 @@ export const api = {
     if (status) q.append("status_filter", status);
     return request<any[]>(`/admin/users?${q.toString()}`);
   },
+  createAdminUser: (data: { full_name: string; email: string; phone?: string; password: string; role?: string; status?: string }) =>
+    request<any>("/admin/users", { method: "POST", body: JSON.stringify(data) }),
+  updateAdminUser: (userId: number, data: { full_name?: string; phone?: string; role?: string; status?: string }) =>
+    request<any>(`/admin/users/${userId}`, { method: "PUT", body: JSON.stringify(data) }),
+  deleteAdminUser: (userId: number) =>
+    request<any>(`/admin/users/${userId}`, { method: "DELETE" }),
   updateUserStatus: (userId: number, status: string, reason?: string) =>
     request<any>(`/admin/users/${userId}/status`, { method: "PUT", body: JSON.stringify({ status, reason }) }),
   updateUserRole: (userId: number, role: string) =>
     request<any>(`/admin/users/${userId}/role`, { method: "PUT", body: JSON.stringify({ role }) }),
+  updatePermissionsMatrix: (matrix: any[]) =>
+    request<any>("/admin/permissions-matrix", { method: "PUT", body: JSON.stringify({ matrix }) }),
+  listSubAdmins: () => request<any[]>("/admin/subadmins"),
+  createSubAdmin: (data: any) => request<any>("/admin/subadmins", { method: "POST", body: JSON.stringify(data) }),
+  updateSubAdminAccess: (id: number, data: any) => request<any>(`/admin/subadmins/${id}/access`, { method: "PUT", body: JSON.stringify(data) }),
+  deleteSubAdmin: (id: number) => request<any>(`/admin/subadmins/${id}`, { method: "DELETE" }),
   listAuditLogs: (limit: number = 100) => request<any[]>(`/admin/audit-logs?limit=${limit}`),
+  listAllCalls: (status?: string, limit: number = 50) =>
+    request<any[]>(`/admin/calls?${status && status !== "ALL" ? `status_filter=${status}&` : ""}limit=${limit}`),
   listSettings: () => request<any[]>("/admin/settings"),
   updateSetting: (key: string, value: string, description?: string) =>
     request<any>(`/admin/settings/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value, description }) }),

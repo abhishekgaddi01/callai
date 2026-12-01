@@ -21,6 +21,20 @@ class CallScheduleUpdate(BaseModel):
     voice_identifier: Optional[str] = None
     status: Optional[CallStatus] = None
 
+class CallRescheduleRequest(BaseModel):
+    scheduled_time: datetime
+    timezone: Optional[str] = None
+    reason: Optional[str] = None
+
+class LiveCallComplete(BaseModel):
+    contact_id: Optional[int] = None
+    recipient_phone: str
+    duration_seconds: float = Field(default=0.0, ge=0.0)
+    transcript: str
+    summary: Optional[str] = None
+    action_items: Optional[str] = None
+    status: CallStatus = CallStatus.COMPLETED
+
 class CallScheduleResponse(BaseModel):
     id: int
     user_id: int
@@ -47,6 +61,7 @@ class CallLogResponse(BaseModel):
     message_id: Optional[int] = None
     recipient_phone: str
     telephony_provider: str
+    telephony_call_sid: Optional[str] = None
     status: CallStatus
     duration_seconds: float
     failure_reason: Optional[str] = None
@@ -57,6 +72,8 @@ class CallLogResponse(BaseModel):
     ended_at: Optional[datetime] = None
     created_at: datetime
     contact: Optional[ContactResponse] = None
+    message: Optional[MessageResponse] = None
+    schedule: Optional[CallScheduleResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
 

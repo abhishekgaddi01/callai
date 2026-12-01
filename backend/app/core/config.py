@@ -28,13 +28,14 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite+aiosqlite:///./callmate.db"
     
     # Super Administrator Bootstrap
-    SUPERADMIN_EMAIL: str = "admin@callmate.ai"
-    SUPERADMIN_PASSWORD: str = "ChangeMeInProduction123!"
-    SUPERADMIN_NAME: str = "CallMate Super Admin"
+    SUPERADMIN_EMAIL: str = "abhishekpatrot30@gmail.com"
+    SUPERADMIN_PASSWORD: str = "Abhi@1234"
+    SUPERADMIN_NAME: str = "Abhishek Patrot"
     
     # AI Provider
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
+    GEMINI_API_KEY: str = ""
     DEFAULT_TTS_VOICE: str = "alloy"
     
     # Telephony Provider

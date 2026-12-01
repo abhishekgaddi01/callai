@@ -4,6 +4,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from fastapi.responses import JSONResponse
+import logging
+
 from backend.app.core.config import settings
 from backend.app.core.database import init_db
 from backend.app.services.storage_service import StorageService
@@ -18,12 +21,22 @@ from backend.app.api.v1.calls import router as calls_router
 from backend.app.api.v1.admin import router as admin_router
 from backend.app.api.v1.analytics import router as analytics_router
 from backend.app.api.v1.webhooks import router as webhooks_router
+from backend.app.api.v1.dashboard import router as dashboard_router
+
+logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: Ensure DB tables exist and storage folder ready
     await init_db()
     StorageService.ensure_storage_dir()
+    
+    # Auto-bootstrap superadmin if not present
+    try:
+        from backend.scripts.bootstrap_admin import bootstrap_superadmin
+        await bootstrap_superadmin()
+    except Exception as e:
+        logger.warning(f"Superadmin bootstrap note: {e}")
     
     # Launch background scheduler task
     scheduler_task = asyncio.create_task(run_scheduler_loop(poll_interval_seconds=15))
@@ -38,6 +51,14 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request, exc: Exception):
+    logger.error(f"Unhandled server error on {request.method} {request.url.path}: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Backend server exception: {str(exc)}"}
+    )
+
 # CORS Middleware
 app.add_middleware(
     CORSMiddleware,
@@ -47,7 +68,7 @@ app.add_middleware(
         "http://localhost:8000",
         "http://127.0.0.1:8000",
     ],
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
+    allow_origin_regex=r"^https?://.*$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -57,15 +78,19 @@ app.add_middleware(
 api_v1 = f"{settings.API_V1_STR}"
 app.include_router(auth_router, prefix=f"{api_v1}/auth", tags=["Authentication"])
 app.include_router(profile_router, prefix=f"{api_v1}/profile", tags=["User Profile"])
+app.include_router(dashboard_router, prefix=f"{api_v1}/dashboard", tags=["User Dashboard"])
 app.include_router(contacts_router, prefix=f"{api_v1}/contacts", tags=["Contacts"])
+app.include_router(contacts_router, prefix="/api/contacts", include_in_schema=False)
 app.include_router(messages_router, prefix=f"{api_v1}/messages", tags=["AI Messages"])
 app.include_router(audio_router, prefix=f"{api_v1}/audio", tags=["Audio & Voices"])
 app.include_router(calls_router, prefix=f"{api_v1}/calls", tags=["Calls & Schedules"])
+app.include_router(calls_router, prefix="/api/calls", include_in_schema=False)
 app.include_router(admin_router, prefix=f"{api_v1}/admin", tags=["Administration"])
 app.include_router(analytics_router, prefix=f"{api_v1}/analytics", tags=["Analytics & Reports"])
 app.include_router(webhooks_router, prefix=f"{api_v1}/webhooks", tags=["Webhooks"])
 
 @app.get("/health", tags=["System Health"])
+@app.get(f"{api_v1}/health", tags=["System Health"])
 async def health_check():
     return {
         "status": "healthy",

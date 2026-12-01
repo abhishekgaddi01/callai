@@ -1,3 +1,12 @@
+import sys
+import os
+from pathlib import Path
+
+# Ensure project root is in sys.path regardless of how pytest is invoked
+root_dir = Path(__file__).resolve().parent.parent.parent
+if str(root_dir) not in sys.path:
+    sys.path.insert(0, str(root_dir))
+
 import pytest_asyncio
 import asyncio
 from typing import AsyncGenerator
@@ -5,6 +14,7 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
 from backend.app.core.database import Base, get_db
+import backend.app.models  # Ensure all models are registered in Base.metadata
 from backend.app.main import app
 from backend.app.core.config import settings
 
@@ -31,6 +41,12 @@ async def setup_test_db():
     yield
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
+    await test_engine.dispose()
+    if os.path.exists("./test_callmate.db"):
+        try:
+            os.remove("./test_callmate.db")
+        except Exception:
+            pass
 
 @pytest_asyncio.fixture
 async def db_session() -> AsyncGenerator[AsyncSession, None]:

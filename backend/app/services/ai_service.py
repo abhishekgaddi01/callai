@@ -56,29 +56,29 @@ class AIService:
         name_part = f" {recipient_name}" if recipient_name else ""
         if language == "kn": # Kannada
             if tone == "urgent":
-                content = f"ನಮಸ್ಕಾರ{name_part}, ಇದು ತುರ್ತು ಸಂದೇಶ: {intent}. ದಯವಿಟ್ಟು ಆದಷ್ಟು ಬೇಗ ಸಂಪರ್ಕಿಸಿ. ಧನ್ಯವಾದಗಳು."
+                content = f"ನಮಸ್ಕಾರ{name_part}, ಇದು ತುರ್ತು ಸಂದೇಶ: {intent}. ದಯವಿಟ್ಟು ಆದಷ್ಟು ಬೇಗ ಸಂಪರ್ಕಿಸಿ."
             elif tone == "formal":
                 content = f"ನಮಸ್ಕಾರ{name_part}. ನಾನು ಕಾಲ್‌ಮೇಟ್ ಎಐ ಮೂಲಕ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ. ವಿಷಯ: {intent}. ನಿಮ್ಮ ಅನುಕೂಲಕ್ಕೆ ತಕ್ಕಂತೆ ತಿಳಿಸಿ."
             else:
-                content = f"ಹಲೋ{name_part}, ನಮಸ್ಕಾರ! ಇದು ಕಾಲ್‌ಮೇಟ್ ಎಐ ಸಂದೇಶ: {intent}. ಸಮಯ ಸಿಕ್ಕಾಗ ತಿಳಿಸಿ. ಧನ್ಯವಾದಗಳು!"
+                content = f"ಹಲೋ{name_part}, ನಮಸ್ಕಾರ! ಇದು ಕಾಲ್‌ಮೇಟ್ ಎಐ ಸಂದೇಶ: {intent}. ಸಮಯ ಸಿಕ್ಕಾಗ ತಿಳಿಸಿ."
             title = f"ಕರೆ ಸಂದೇಶ: {intent[:25]}..."
         elif language == "hi": # Hindi
             if tone == "urgent":
-                content = f"नमस्ते{name_part}, यह एक महत्वपूर्ण कॉल है: {intent}। कृपया जल्द से जल्द संपर्क करें। धन्यवाद।"
+                content = f"नमस्ते{name_part}, यह एक महत्वपूर्ण कॉल है: {intent}। कृपया जल्द से जल्द संपर्क करें।"
             elif tone == "formal":
                 content = f"सादर प्रणाम{name_part}। यह कॉल कॉलमेट एआई के माध्यम से है। विषय: {intent}। कृपया अपनी सुविधानुसार सूचित करें।"
             else:
-                content = f"नमस्ते{name_part}! यह कॉलमेट एआई का संदेश है: {intent}। समय मिलने पर जवाब दीजिएगा। धन्यवाद!"
+                content = f"नमस्ते{name_part}! यह कॉलमेट एआई का संदेश है: {intent}। समय मिलने पर जवाब दीजिएगा।"
             title = f"कॉल संदेश: {intent[:25]}..."
         else: # English default
             if tone == "urgent":
-                content = f"Hello{name_part}, this is an urgent notification regarding: {intent}. Please get back at your earliest convenience. Thank you."
+                content = f"Hello{name_part}, this is an urgent notification regarding: {intent}. Please get back at your earliest convenience."
             elif tone == "formal":
                 content = f"Good day{name_part}. This message is conveyed via CallMate AI regarding: {intent}. Kindly respond at your earliest convenience."
             elif tone == "friendly":
-                content = f"Hi{name_part}! Just reaching out via CallMate AI regarding: {intent}. Looking forward to catching up soon. Cheers!"
+                content = f"Hi{name_part}! Just reaching out via CallMate AI regarding: {intent}. Looking forward to catching up soon."
             else:
-                content = f"Hello{name_part}. This is a polite reminder from CallMate AI regarding: {intent}. Thank you and have a wonderful day."
+                content = f"Hello{name_part}. This is a reminder from CallMate AI regarding: {intent}."
             title = f"Call regarding: {intent[:30]}"
 
         return {

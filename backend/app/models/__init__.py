@@ -5,6 +5,10 @@ from backend.app.models.audio import AudioAsset
 from backend.app.models.call import CallSchedule, CallLog, CallStatus
 from backend.app.models.audit import AuditLog
 from backend.app.models.settings import SystemSetting
+from backend.app.models.consent import ConsentRecord
+from backend.app.models.verification import VerificationCode, VerificationType
+from backend.app.models.role import Role, Permission, RolePermission
+from backend.app.models.telephony import ProviderWebhookEvent, CallAttempt
 
 __all__ = [
     "User",
@@ -17,5 +21,13 @@ __all__ = [
     "CallLog",
     "CallStatus",
     "AuditLog",
-    "SystemSetting"
+    "SystemSetting",
+    "ConsentRecord",
+    "VerificationCode",
+    "VerificationType",
+    "Role",
+    "Permission",
+    "RolePermission",
+    "ProviderWebhookEvent",
+    "CallAttempt"
 ]

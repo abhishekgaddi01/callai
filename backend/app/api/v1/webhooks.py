@@ -1,29 +1,38 @@
+import json
+import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Request, HTTPException, status, Header, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from backend.app.core.database import get_db
 from backend.app.core.security import verify_webhook_signature
 from backend.app.core.config import settings
 from backend.app.models.call import CallSchedule, CallLog, CallStatus
+from backend.app.models.telephony import ProviderWebhookEvent
 from backend.app.services.ai_service import AIService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 @router.post("/telephony-callback")
+@router.post("/telephony/callback")
 async def telephony_provider_callback(
     request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Receives carrier/telephony callback events.
+    Receives carrier/telephony callback events (Twilio, Exotel, or local test harness).
     Verifies HMAC webhook signature when configured.
+    Persists raw webhook events in ProviderWebhookEvent table.
+    Updates CallSchedule and creates/updates verified CallLog with actual duration.
     """
     body_bytes = await request.body()
     signature = request.headers.get("X-CallMate-Signature") or request.headers.get("X-Twilio-Signature")
     
-    # In production or if signature is sent, verify it
+    # In production with configured secret, enforce HMAC verification
     if settings.APP_ENV == "production" and signature:
         if not verify_webhook_signature(body_bytes, signature):
             raise HTTPException(
@@ -39,21 +48,42 @@ async def telephony_provider_callback(
         data = dict(form_data)
 
     call_sid = data.get("CallSid") or data.get("sid") or data.get("call_sid")
-    call_status = (data.get("CallStatus") or data.get("status") or "completed").upper()
+    raw_status = (data.get("CallStatus") or data.get("status") or "completed").upper()
     duration = float(data.get("CallDuration") or data.get("duration") or 0.0)
+    error_message = data.get("ErrorMessage") or data.get("error_message") or data.get("error")
 
+    # 1. Persist raw webhook event
+    webhook_event = ProviderWebhookEvent(
+        provider_name=settings.TELEPHONY_PROVIDER,
+        event_type=f"call.{raw_status.lower()}",
+        call_sid=call_sid,
+        payload_json=json.dumps(data),
+        signature=signature,
+        processed=False
+    )
+    db.add(webhook_event)
+    await db.commit()
+
+    # 2. Update matching schedule and call log
     if call_sid:
         res = await db.execute(
-            select(CallSchedule).where(CallSchedule.telephony_session_id == call_sid)
+            select(CallSchedule)
+            .options(selectinload(CallSchedule.contact), selectinload(CallSchedule.message))
+            .where(CallSchedule.telephony_session_id == call_sid)
         )
         schedule = res.scalars().first()
         if schedule:
-            if call_status in ["COMPLETED", "ANSWERED"]:
+            now = datetime.now(timezone.utc)
+            if raw_status in ["COMPLETED", "ANSWERED"]:
                 schedule.status = CallStatus.COMPLETED
-            elif call_status in ["BUSY", "NO-ANSWER", "FAILED"]:
+            elif raw_status in ["BUSY", "NO-ANSWER", "FAILED", "REJECTED"]:
                 schedule.status = CallStatus.FAILED
-                
-            # Update or create call log
+            elif raw_status in ["CANCELED", "CANCELLED"]:
+                schedule.status = CallStatus.CANCELLED
+            elif raw_status in ["IN-PROGRESS", "RINGING"]:
+                schedule.status = CallStatus.IN_PROGRESS
+
+            # Update or create real CallLog
             log_res = await db.execute(
                 select(CallLog).where(CallLog.schedule_id == schedule.id)
             )
@@ -69,14 +99,21 @@ async def telephony_provider_callback(
                     telephony_call_sid=call_sid,
                     status=schedule.status,
                     duration_seconds=duration,
-                    ended_at=datetime.now(timezone.utc)
+                    failure_reason=error_message if schedule.status == CallStatus.FAILED else None,
+                    started_at=datetime.fromtimestamp(now.timestamp() - max(duration, 1.0), tz=timezone.utc),
+                    ended_at=now
                 )
                 db.add(call_log)
             else:
                 call_log.status = schedule.status
                 call_log.duration_seconds = duration
-                call_log.ended_at = datetime.now(timezone.utc)
+                if schedule.status == CallStatus.FAILED and error_message:
+                    call_log.failure_reason = error_message
+                call_log.ended_at = now
 
+            webhook_event.processed = True
+            webhook_event.processing_notes = f"Updated schedule #{schedule.id} to {schedule.status.value}"
             await db.commit()
+            logger.info(f"Processed carrier callback for SID {call_sid}: schedule #{schedule.id} -> {schedule.status.value}")
 
-    return {"status": "processed", "call_sid": call_sid}
+    return {"status": "processed", "call_sid": call_sid, "raw_status": raw_status}

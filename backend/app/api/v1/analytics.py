@@ -71,27 +71,33 @@ async def get_analytics_summary(
     now = datetime.now(timezone.utc)
     trend = []
     for i in range(6, -1, -1):
-        day_date = (now - timedelta(days=i)).strftime("%Y-%m-%d")
+        target_day = now - timedelta(days=i)
+        day_date = target_day.strftime("%Y-%m-%d")
+        day_start = datetime(target_day.year, target_day.month, target_day.day, 0, 0, 0, tzinfo=timezone.utc)
+        day_end = day_start + timedelta(days=1)
         
         # Calculate real logs for day
         completed_day_res = await db.execute(
             select(func.count(CallLog.id)).where(
                 CallLog.user_id == current_user.id,
                 CallLog.status == CallStatus.COMPLETED,
-                func.date(CallLog.created_at) == day_date
+                CallLog.created_at >= day_start,
+                CallLog.created_at < day_end
             )
         )
         failed_day_res = await db.execute(
             select(func.count(CallLog.id)).where(
                 CallLog.user_id == current_user.id,
                 CallLog.status == CallStatus.FAILED,
-                func.date(CallLog.created_at) == day_date
+                CallLog.created_at >= day_start,
+                CallLog.created_at < day_end
             )
         )
         sched_day_res = await db.execute(
             select(func.count(CallSchedule.id)).where(
                 CallSchedule.user_id == current_user.id,
-                func.date(CallSchedule.created_at) == day_date
+                CallSchedule.created_at >= day_start,
+                CallSchedule.created_at < day_end
             )
         )
         trend.append(
