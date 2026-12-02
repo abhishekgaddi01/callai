@@ -30,6 +30,13 @@ export function removeStoredToken(): void {
   }
 }
 
+function notifyUnauthorized(): void {
+  if (typeof window !== "undefined") {
+    removeStoredToken();
+    window.dispatchEvent(new CustomEvent("callmate:unauthorized"));
+  }
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}, retries: number = 1): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
@@ -61,7 +68,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}, retries: 
     
     if (!res.ok) {
       if (res.status === 401 && typeof window !== "undefined" && !endpoint.includes("/auth/")) {
-        removeStoredToken();
+        notifyUnauthorized();
       }
       let message = "";
       if (typeof data.detail === "string") {
@@ -99,7 +106,6 @@ export const api = {
   register: (data: any) => request<any>("/auth/register", { method: "POST", body: JSON.stringify(data) }),
   login: (data: any) => request<any>("/auth/login", { method: "POST", body: JSON.stringify(data) }),
   refresh: (refreshToken: string) => request<any>("/auth/refresh", { method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) }),
-  passwordReset: (data: any) => request<any>("/auth/password-reset", { method: "POST", body: JSON.stringify(data) }),
   verifyEmail: (data: { email: string; code: string }) =>
     request<any>("/auth/verify-email", { method: "POST", body: JSON.stringify(data) }),
   resendEmailVerification: (data: { email: string }) =>
@@ -156,6 +162,21 @@ export const api = {
   listAudioAssets: () => request<any[]>("/audio"),
   uploadAudio: (formData: FormData) => request<any>("/audio/upload", { method: "POST", body: formData }),
   deleteAudio: (id: number) => request<any>(`/audio/${id}`, { method: "DELETE" }),
+  fetchAudioBlobUrl: async (id: number) => {
+    const token = getStoredToken();
+    const headers = new Headers();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const res = await fetch(`${API_BASE}/audio/${id}/file`, { headers });
+    if (res.status === 401) {
+      notifyUnauthorized();
+      throw new ApiError(401, "Not authenticated");
+    }
+    if (!res.ok) {
+      throw new ApiError(res.status, "Failed to load audio recording.");
+    }
+    const blob = await res.blob();
+    return window.URL.createObjectURL(blob);
+  },
 
   // Dashboard
   getDashboardOverview: () => request<any>("/dashboard/overview"),
@@ -182,6 +203,10 @@ export const api = {
     if (token) headers.set("Authorization", `Bearer ${token}`);
     const url = `${API_BASE}/calls/export-history`;
     const res = await fetch(url, { headers });
+    if (res.status === 401) {
+      notifyUnauthorized();
+      throw new ApiError(401, "Not authenticated");
+    }
     if (!res.ok) throw new ApiError(res.status, "Failed to export call history");
     const blob = await res.blob();
     const downloadUrl = window.URL.createObjectURL(blob);

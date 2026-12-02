@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { CheckCircle2, PhoneCall, X, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { api } from "@/lib/api";
+import { api, getStoredToken } from "@/lib/api";
 
 interface ToastNotification {
   id: number;
@@ -21,7 +21,10 @@ export default function NotificationToast() {
   const initialLoadRef = useRef<boolean>(true);
 
   useEffect(() => {
-    if (!user) {
+    seenIdsRef.current.clear();
+    initialLoadRef.current = true;
+
+    if (!user || !getStoredToken()) {
       setNotification(null);
       return;
     }
@@ -29,6 +32,7 @@ export default function NotificationToast() {
     let intervalId: any;
 
     const pollRecentCalls = async () => {
+      if (!getStoredToken()) return;
       try {
         const history = await api.listCallHistory({ limit: 3 });
         if (!history || history.length === 0) return;

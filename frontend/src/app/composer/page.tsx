@@ -51,6 +51,14 @@ export default function ComposerPage() {
   const [savedMessages, setSavedMessages] = useState<any[]>([]);
 
   useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!authLoading && !user) {
       router.push("/login");
       return;
@@ -76,11 +84,15 @@ export default function ComposerPage() {
     }
   };
 
-  const handleGenerateAI = async (overrideLanguage?: "en" | "kn" | "hi") => {
+  const handleGenerateAI = async (
+    overrideLanguage?: "en" | "kn" | "hi",
+    overrideTone?: "polite" | "formal" | "friendly" | "urgent"
+  ) => {
     const activeIntent = (prompt || generatedContent).trim();
     const activeLanguage = overrideLanguage || targetLanguage;
+    const activeTone = overrideTone || tone;
     if (!activeIntent) {
-      setStatusMessage({ type: "error", text: "Please enter your call intent description." });
+      setStatusMessage({ type: "error", text: "Please enter your call message or intent first." });
       return;
     }
 
@@ -91,7 +103,7 @@ export default function ComposerPage() {
       const res = await api.aiSuggest({
         intent_description: activeIntent,
         target_language: activeLanguage,
-        tone: tone,
+        tone: activeTone,
         recipient_name: recipientName
       });
 
@@ -469,44 +481,40 @@ export default function ComposerPage() {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-blue-600 dark:text-blue-400">Make it more friendly</span>
               <button
+                type="button"
+                disabled={isGenerating}
                 onClick={() => {
-                  const intent = prompt || generatedContent || "Remind about upcoming meeting";
-                  const friendly = `Hi! Hope you're doing well. Just reaching out via CallMate AI to follow up regarding: ${intent}. Looking forward to catching up soon!`;
-                  setGeneratedContent(friendly);
                   setTone("friendly");
-                  setCharCount(friendly.length);
-                  setEstDuration(Math.round((friendly.length / 14) * 10) / 10);
+                  handleGenerateAI(targetLanguage, "friendly");
                 }}
-                className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
+                className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 disabled:opacity-50"
               >
-                Use this <Check className="w-3 h-3" />
+                Apply <Check className="w-3 h-3" />
               </button>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed italic">
-              &quot;Hi! Hope you&apos;re doing well. Reaching out with a friendly reminder regarding your schedule...&quot;
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Rewrites your draft in a warm, conversational tone.
             </p>
           </div>
 
           {/* Suggestion Card 2: Professional */}
           <div className="glass-card p-4 space-y-2 border-l-4 border-l-purple-500 hover:border-brand-400 transition-all">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-purple-600 dark:text-purple-400">Make it more professional</span>
+              <span className="text-xs font-bold text-purple-600 dark:text-purple-400">Make it more formal</span>
               <button
+                type="button"
+                disabled={isGenerating}
                 onClick={() => {
-                  const intent = prompt || generatedContent || "Design review confirmation";
-                  const formal = `Good day. This message is conveyed via CallMate AI regarding: ${intent}. Kindly acknowledge or confirm at your earliest convenience.`;
-                  setGeneratedContent(formal);
                   setTone("formal");
-                  setCharCount(formal.length);
-                  setEstDuration(Math.round((formal.length / 14) * 10) / 10);
+                  handleGenerateAI(targetLanguage, "formal");
                 }}
-                className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
+                className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 disabled:opacity-50"
               >
-                Use this <Check className="w-3 h-3" />
+                Apply <Check className="w-3 h-3" />
               </button>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed italic">
-              &quot;Good day. This message is conveyed via CallMate AI regarding our scheduled discussion. Kindly confirm...&quot;
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Adapts your script for professional or business calls.
             </p>
           </div>
 
@@ -515,21 +523,19 @@ export default function ComposerPage() {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-amber-600 dark:text-amber-400">Translate to Kannada (ಕನ್ನಡ)</span>
               <button
+                type="button"
+                disabled={isGenerating}
                 onClick={() => {
-                  const intent = prompt || generatedContent || "ಸಭೆಯ ನೆನಪೋಲೆ";
-                  const knText = `ನಮಸ್ಕಾರ, ಇದು ಕಾಲ್‌ಮೇಟ್ ಎಐ ಸಂದೇಶ: ${intent}. ಸಮಯ ಸಿಕ್ಕಾಗ ದಯವಿಟ್ಟು ತಿಳಿಸಿ.`;
-                  setGeneratedContent(knText);
                   setTargetLanguage("kn");
-                  setCharCount(knText.length);
-                  setEstDuration(Math.round((knText.length / 14) * 10) / 10);
+                  handleGenerateAI("kn", tone);
                 }}
-                className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
+                className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 disabled:opacity-50"
               >
-                Use this <Check className="w-3 h-3" />
+                Apply <Check className="w-3 h-3" />
               </button>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-sans">
-              &quot;ನಮಸ್ಕಾರ, ಇದು ಕಾಲ್‌ಮೇಟ್ ಎಐ ಸಂದೇಶ. ನಿಮ್ಮ ಅನುಕೂಲಕ್ಕೆ ತಕ್ಕಂತೆ ದಯವಿಟ್ಟು ತಿಳಿಸಿ.&quot;
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Generates your spoken script in polite Kannada phrasing.
             </p>
           </div>
 
@@ -538,21 +544,19 @@ export default function ComposerPage() {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Translate to Hindi (हिंदी)</span>
               <button
+                type="button"
+                disabled={isGenerating}
                 onClick={() => {
-                  const intent = prompt || generatedContent || "मीटिंग की पुष्टि";
-                  const hiText = `नमस्ते, यह कॉलमेट एआई का संदेश है: ${intent}। समय मिलने पर कृपया सूचित करें।`;
-                  setGeneratedContent(hiText);
                   setTargetLanguage("hi");
-                  setCharCount(hiText.length);
-                  setEstDuration(Math.round((hiText.length / 14) * 10) / 10);
+                  handleGenerateAI("hi", tone);
                 }}
-                className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
+                className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 disabled:opacity-50"
               >
-                Use this <Check className="w-3 h-3" />
+                Apply <Check className="w-3 h-3" />
               </button>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-sans">
-              &quot;नमस्ते! यह कॉलमेट एआई का संदेश है। समय मिलने पर कृपया जवाब दीजिएगा।&quot;
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Generates your spoken script in natural Hindi phrasing.
             </p>
           </div>
         </div>
@@ -592,6 +596,7 @@ export default function ComposerPage() {
                     onClick={() => {
                       setGeneratedTitle(msg.title);
                       setGeneratedContent(msg.content);
+                      setPrompt(msg.content);
                       setTargetLanguage(msg.language);
                       setTone(msg.tone);
                       setCharCount(msg.content.length);

@@ -86,8 +86,12 @@ function VerifyPhoneContent() {
         setCode(res.dev_code);
       }
       setStatusMessage({ type: "success", text: res.message || "A new SMS OTP has been sent." });
-      setResendCooldown(60);
+      setResendCooldown(res?.dev_code ? 5 : 60);
     } catch (err: any) {
+      if (err?.status === 429) {
+        const match = String(err.message || "").match(/(\d+)\s*seconds/i);
+        setResendCooldown(match ? Number(match[1]) : 60);
+      }
       setStatusMessage({ type: "error", text: err.message || "Failed to resend OTP. Please wait before retrying." });
     } finally {
       setIsResending(false);
@@ -108,21 +112,6 @@ function VerifyPhoneContent() {
             We sent an SMS with a 6-digit OTP to{" "}
             <span className="font-semibold text-slate-800 dark:text-slate-200">{phone || "your mobile number"}</span>
           </p>
-        </div>
-
-        {/* Development Helper Badge */}
-        <div className="mb-5 p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-900/50 flex items-center justify-between text-xs text-indigo-900 dark:text-indigo-200">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
-            <span className="text-[11px] font-medium">Dev Mode: Test OTP is <strong className="font-mono text-indigo-700 dark:text-indigo-300">123456</strong></span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setCode("123456")}
-            className="px-2.5 py-1 text-[11px] font-bold text-brand-700 dark:text-brand-300 bg-white dark:bg-slate-900 rounded-lg border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 shadow-sm"
-          >
-            Auto-Fill
-          </button>
         </div>
 
         {statusMessage && (
@@ -166,7 +155,7 @@ function VerifyPhoneContent() {
               id="otp_code"
               type="text"
               required
-              maxLength={6}
+              maxLength={8}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
               placeholder="••••••"

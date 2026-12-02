@@ -18,11 +18,7 @@ import {
   LogOut,
   User as UserIcon,
   Sun,
-  Moon,
-  Globe,
-  HelpCircle,
-  Lock,
-  Headphones
+  Moon
 } from "lucide-react";
 
 export default function Navbar() {
@@ -32,8 +28,19 @@ export default function Navbar() {
   const [isDark, setIsDark] = useState(false);
 
   useEffect(() => {
-    const isDarkMode = document.documentElement.classList.contains("dark");
-    setIsDark(isDarkMode);
+    const savedTheme = localStorage.getItem("theme");
+    const prefersDark =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const shouldBeDark = savedTheme ? savedTheme === "dark" : prefersDark;
+
+    if (shouldBeDark) {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+    setIsDark(shouldBeDark);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -74,66 +81,13 @@ export default function Navbar() {
     { href: "/#top", label: "Home" },
     { href: "/#how-it-works", label: "How It Works" },
     { href: "/#features", label: "Features" },
-    { href: "/#privacy", label: "Security" },
-    { href: "/admin", label: "Admin" },
   ];
 
   return (
     <header className="sticky top-0 z-50 transition-colors">
-      {/* Top Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-brand-950 to-slate-900 text-white text-[11px] py-1.5 px-4 border-b border-brand-900/40">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-            <div className="flex items-center gap-1.5 font-semibold text-brand-300">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>AI Powered Voice & Calls</span>
-            </div>
-            <span className="text-slate-600 hidden sm:inline">•</span>
-            <span className="hidden sm:inline text-slate-300">Smart Scheduling</span>
-            <span className="text-slate-600 hidden md:inline">•</span>
-            <span className="hidden md:inline text-slate-300">Transcription & Summaries</span>
-            <span className="text-slate-600 hidden lg:inline">•</span>
-            <span className="hidden lg:inline text-slate-300 font-medium">Multi-Language (Kannada | English | Hindi)</span>
-            <span className="text-slate-600 hidden xl:inline">•</span>
-            <span className="hidden xl:inline text-emerald-400 font-medium">Secure & Private</span>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0 ml-auto">
-            <span className="hidden md:inline italic text-brand-200 font-serif tracking-wide text-xs">
-              Call Smarter, Live Better
-            </span>
-            {/* Light / Dark Mode Toggle */}
-            <div className="flex items-center p-0.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-[10px]">
-              <button
-                onClick={() => {
-                  if (isDark) toggleDarkMode();
-                }}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded-full transition-all ${
-                  !isDark ? "bg-white text-slate-900 font-bold shadow-sm" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                <Sun className="w-3 h-3 text-amber-500" />
-                <span className="hidden sm:inline">Light</span>
-              </button>
-              <button
-                onClick={() => {
-                  if (!isDark) toggleDarkMode();
-                }}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded-full transition-all ${
-                  isDark ? "bg-brand-600 text-white font-bold shadow-sm" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                <Moon className="w-3 h-3 text-brand-200" />
-                <span className="hidden sm:inline">Dark</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Main Navigation Bar */}
       <div className="glass border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           {/* Brand Logo */}
           <Link href={user ? "/dashboard" : "/"} className="flex items-center gap-2.5 group">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 via-indigo-600 to-blue-500 flex items-center justify-center text-white shadow-glow transition-transform group-hover:scale-105">
@@ -191,7 +145,18 @@ export default function Navbar() {
           )}
 
           {/* Actions / Profile */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            {/* Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+            </button>
+
             {user ? (
               <div className="flex items-center gap-2">
                 <Link

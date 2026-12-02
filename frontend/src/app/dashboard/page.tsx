@@ -16,20 +16,8 @@ import {
   AlertTriangle,
   FileText,
   RotateCcw,
-  Plus,
-  Languages,
-  Volume2,
-  ExternalLink,
-  Shield,
-  ShieldCheck,
-  Layers,
-  ChevronRight,
   UserPlus,
-  Play,
-  RefreshCw,
-  Lock,
-  LogIn,
-  Key
+  RefreshCw
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { api } from "@/lib/api";
@@ -93,7 +81,7 @@ interface VoiceSummaryData {
 }
 
 export default function DashboardPage() {
-  const { user, isAdmin, isSuperAdmin, login, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const router = useRouter();
 
   // Dashboard Data State
@@ -125,54 +113,6 @@ export default function DashboardPage() {
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
   const [selectedLogForTranscript, setSelectedLogForTranscript] = useState<any | null>(null);
 
-  // Admin Authentication State for Footer Login
-  const [adminEmail, setAdminEmail] = useState("abhishekpatrot30@gmail.com");
-  const [adminPassword, setAdminPassword] = useState("Abhi@1234");
-  const [isAdminAuthenticating, setIsAdminAuthenticating] = useState(false);
-  const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
-  const [adminAuthSuccess, setAdminAuthSuccess] = useState<string | null>(null);
-  const [showAdminLoginForm, setShowAdminLoginForm] = useState(false);
-
-  const handleAdminAuthenticate = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!adminEmail.trim() || !adminPassword.trim()) {
-      setAdminAuthError("Please provide both admin email and password.");
-      return;
-    }
-
-    setIsAdminAuthenticating(true);
-    setAdminAuthError(null);
-    setAdminAuthSuccess(null);
-
-    try {
-      const res = await api.login({
-        email: adminEmail.trim(),
-        password: adminPassword,
-      });
-
-      if (res.user.role !== "ADMIN" && res.user.role !== "SUPERADMIN") {
-        setAdminAuthError("This account does not have Administrator or Super-Admin privileges.");
-        setIsAdminAuthenticating(false);
-        return;
-      }
-
-      login(res.access_token, res.user);
-      setAdminAuthSuccess(
-        `Authenticated as ${res.user.full_name} (${res.user.role}). Redirecting to Admin Hub...`
-      );
-      setTimeout(() => {
-        router.push("/admin");
-      }, 700);
-    } catch (err: any) {
-      console.error("Admin authentication error:", err);
-      setAdminAuthError(
-        err.message || "Invalid administrator credentials. Please check your email and password."
-      );
-    } finally {
-      setIsAdminAuthenticating(false);
-    }
-  };
-
   const loadDashboardData = useCallback(async (showRefreshing = false) => {
     if (showRefreshing) setIsRefreshing(true);
     setLoadError(null);
@@ -188,13 +128,17 @@ export default function DashboardPage() {
         if (data.voice_summary) setVoiceSummary(data.voice_summary);
       }
     } catch (err: any) {
+      if (err?.status === 401) {
+        router.push("/login");
+        return;
+      }
       console.error("Dashboard overview error:", err);
       // Fallback to individual endpoints if available
       try {
-        const [m, s, c] = await Promise.all([
-          api.getCallMetrics().catch(() => null),
-          api.listSchedules().catch(() => []),
-          api.listContacts("", 0, 5).catch(() => []),
+        const [m] = await Promise.all([
+          api.getCallMetrics(),
+          api.listSchedules(),
+          api.listContacts("", 0, 5),
         ]);
         if (m) {
           setStats((prev) => ({
@@ -207,14 +151,18 @@ export default function DashboardPage() {
             total_duration_minutes: m.total_duration_minutes || 0,
           }));
         }
-      } catch (innerErr) {
+      } catch (innerErr: any) {
+        if (innerErr?.status === 401) {
+          router.push("/login");
+          return;
+        }
         setLoadError("Unable to connect to the backend server. Please verify your connection.");
       }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -315,7 +263,7 @@ export default function DashboardPage() {
                 {getGreeting()}, {user?.full_name?.split(" ")[0] || "there"}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Let&apos;s make your voice heard today! Monitor real-time call dispatches, schedules, and activity.
+                Manage your messages, voice recordings, scheduled calls, and activity.
               </p>
             </div>
 
@@ -325,34 +273,18 @@ export default function DashboardPage() {
                 onClick={() => loadDashboardData(true)}
                 disabled={isRefreshing}
                 className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-2xs"
-                title="Refresh dashboard records"
+                title="Refresh dashboard"
               >
                 <RefreshCw className={`w-4 h-4 ${isRefreshing ? "animate-spin text-brand-500" : ""}`} />
               </button>
 
               <button
                 onClick={() => setIsAddContactOpen(true)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs transition-all"
-              >
-                <UserPlus className="w-3.5 h-3.5 text-brand-500" />
-                <span>Add Contact</span>
-              </button>
-
-              <Link
-                href="/schedules"
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs transition-all"
-              >
-                <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                <span>Schedule Call</span>
-              </Link>
-
-              <Link
-                href="/composer"
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 dark:bg-brand-600 dark:hover:bg-brand-500 shadow-xs transition-all"
               >
-                <Sparkles className="w-3.5 h-3.5 text-brand-300" />
-                <span>Create Message</span>
-              </Link>
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Add Contact</span>
+              </button>
             </div>
           </div>
         </div>
@@ -415,19 +347,19 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        {/* 4 Statistics Cards (Pure Database Counts) */}
+        {/* 4 Statistics Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
           <StatCard
             title="Total Contacts"
             value={stats.total_contacts}
-            subtitle={stats.total_contacts === 0 ? "No contacts yet" : "Saved in address book"}
+            subtitle={stats.total_contacts === 0 ? "No contacts yet" : "Saved contacts"}
             icon={Users}
             color="indigo"
           />
           <StatCard
             title="Upcoming Calls"
             value={stats.upcoming_calls}
-            subtitle={stats.upcoming_calls === 0 ? "No pending calls" : "Scheduled dispatch"}
+            subtitle={stats.upcoming_calls === 0 ? "No pending calls" : "Scheduled calls"}
             icon={Calendar}
             color="blue"
           />
@@ -462,7 +394,7 @@ export default function DashboardPage() {
                       Upcoming Scheduled Calls
                     </h3>
                     <p className="text-[10px] text-slate-400">
-                      Real pending dispatches in {user?.timezone || "Asia/Kolkata"}
+                      Scheduled in {user?.timezone || "Asia/Kolkata"}
                     </p>
                   </div>
                 </div>
@@ -471,7 +403,7 @@ export default function DashboardPage() {
                   className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
                 >
                   <span>View all</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
 
@@ -562,7 +494,7 @@ export default function DashboardPage() {
                       Recent Activity
                     </h3>
                     <p className="text-[10px] text-slate-400">
-                      Genuine events logged across your workspace
+                      Your latest calls, schedules, and messages
                     </p>
                   </div>
                 </div>
@@ -571,7 +503,7 @@ export default function DashboardPage() {
                   className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
                 >
                   <span>Full history</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
 
@@ -651,162 +583,6 @@ export default function DashboardPage() {
               )}
             </div>
           </div>
-        </div>
-
-        {/* Dashboard Footer - Platform Administration & Admin Authentication */}
-        <div className="mt-8 pt-6 pb-4 border-t border-slate-200/90 dark:border-slate-800/80">
-          {isAdmin || isSuperAdmin ? (
-            <div className="glass-card p-6 sm:p-7 rounded-3xl border border-indigo-200/80 dark:border-indigo-900/60 shadow-xs bg-indigo-50/30 dark:bg-slate-900/60">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <ShieldCheck className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                        Platform Administration Session
-                      </h4>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                        {isSuperAdmin ? "1 Main Admin (Primary Super Admin)" : "Sub-Admin"}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      Authenticated as <span className="font-semibold text-slate-800 dark:text-slate-200">{user?.full_name}</span> ({user?.email}). Full access to Sub-Admins, Permissions Matrix, Telemetry & Audit Logs.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0 w-full sm:w-auto">
-                  <Link
-                    href="/admin"
-                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs transition-all hover:scale-[1.02]"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Open Admin Hub</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="glass-card p-6 sm:p-7 rounded-3xl border border-slate-200/90 dark:border-slate-800/80 shadow-card bg-white/70 dark:bg-slate-900/60">
-              <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-6">
-                {/* Information Header */}
-                <div className="space-y-2 lg:max-w-md">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60 flex items-center justify-center shrink-0">
-                      <Shield className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                        Admin Login & Authentication
-                      </h4>
-                      <p className="text-[11px] text-slate-400">
-                        Platform Administration & Access Control Portal
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Authenticate as the <strong>1 Main Admin</strong> (Primary Super Administrator) or a designated <strong>Sub-Admin</strong> to manage users, configure permissions, and monitor system telemetry.
-                  </p>
-                  <div className="pt-1 flex items-center gap-2 text-[11px] text-slate-400">
-                    <span className="font-semibold text-slate-600 dark:text-slate-300">Protected Endpoint:</span>
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                      /api/v1/admin/*
-                    </span>
-                  </div>
-                </div>
-
-                {/* Authentication Form directly in footer */}
-                <form onSubmit={handleAdminAuthenticate} className="flex-1 lg:max-w-xl space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Admin Email
-                      </label>
-                      <input
-                        type="email"
-                        value={adminEmail}
-                        onChange={(e) => setAdminEmail(e.target.value)}
-                        placeholder="abhishekpatrot30@gmail.com"
-                        required
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-medium"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Admin Password
-                      </label>
-                      <input
-                        type="password"
-                        value={adminPassword}
-                        onChange={(e) => setAdminPassword(e.target.value)}
-                        placeholder="••••••••"
-                        required
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  {adminAuthError && (
-                    <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>{adminAuthError}</span>
-                    </div>
-                  )}
-
-                  {adminAuthSuccess && (
-                    <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>{adminAuthSuccess}</span>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAdminEmail("abhishekpatrot30@gmail.com");
-                        setAdminPassword("Abhi@1234");
-                      }}
-                      className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
-                    >
-                      <Key className="w-3 h-3" />
-                      <span>Fill 1 Main Admin credentials</span>
-                    </button>
-
-                    <div className="flex items-center gap-2">
-                      <Link
-                        href="/admin"
-                        className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                      >
-                        Preview Admin Hub
-                      </Link>
-
-                      <button
-                        type="submit"
-                        disabled={isAdminAuthenticating}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 shadow-xs transition-all hover:scale-[1.02]"
-                      >
-                        {isAdminAuthenticating ? (
-                          <>
-                            <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                            <span>Authenticating...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Lock className="w-3.5 h-3.5" />
-                            <span>Sign In as Admin</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 

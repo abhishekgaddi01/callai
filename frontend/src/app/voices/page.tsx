@@ -20,17 +20,43 @@ import AudioWaveRecorder from "@/components/AudioWaveRecorder";
 import EmptyState from "@/components/EmptyState";
 
 export default function VoicesPage() {
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, refreshProfile } = useAuth();
   const router = useRouter();
 
   const [voices, setVoices] = useState<any[]>([]);
   const [audioAssets, setAudioAssets] = useState<any[]>([]);
   const [activeVoicePlaying, setActiveVoicePlaying] = useState<string | null>(null);
+  const [playingAssetId, setPlayingAssetId] = useState<number | null>(null);
+  const audioElRef = React.useRef<HTMLAudioElement | null>(null);
+  const audioObjectUrlRef = React.useRef<string | null>(null);
   const [activeTab, setActiveTab] = useState<"record" | "ai">("record");
   const [voiceLanguage, setVoiceLanguage] = useState("en");
   const [voiceStyle, setVoiceStyle] = useState("neutral");
   const [speechSpeed, setSpeechSpeed] = useState("1.0");
   const [isLoading, setIsLoading] = useState(true);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const stopRecordedAudio = () => {
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current = null;
+    }
+    if (audioObjectUrlRef.current) {
+      window.URL.revokeObjectURL(audioObjectUrlRef.current);
+      audioObjectUrlRef.current = null;
+    }
+    setPlayingAssetId(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      stopRecordedAudio();
+    };
+  }, []);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -38,6 +64,9 @@ export default function VoicesPage() {
       return;
     }
     if (user) {
+      if (user.preferred_language) {
+        setVoiceLanguage(user.preferred_language);
+      }
       loadVoiceData();
     }
   }, [user, authLoading, router]);
@@ -113,11 +142,52 @@ export default function VoicesPage() {
 
   const handleDeleteAsset = async (id: number) => {
     if (!confirm("Are you sure you want to delete this recorded voice asset?")) return;
+    setStatusMessage(null);
     try {
       await api.deleteAudio(id);
+      setStatusMessage({ type: "success", text: "Recorded voice asset deleted." });
       loadVoiceData();
     } catch (e: any) {
-      alert(e.message || "Failed to delete audio asset");
+      setStatusMessage({ type: "error", text: e.message || "Failed to delete audio asset" });
+    }
+  };
+
+  const handleSaveVoiceSettings = async () => {
+    setIsSavingSettings(true);
+    setStatusMessage(null);
+    try {
+      await api.updateProfile({ preferred_language: voiceLanguage });
+      await refreshProfile();
+      setStatusMessage({ type: "success", text: "Voice preferences saved for upcoming calls." });
+    } catch (e: any) {
+      setStatusMessage({ type: "error", text: e.message || "Failed to save voice preferences." });
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
+
+  const handleToggleRecordedPlayback = async (assetId: number) => {
+    if (playingAssetId === assetId) {
+      stopRecordedAudio();
+      return;
+    }
+    stopRecordedAudio();
+    setStatusMessage(null);
+    try {
+      const objectUrl = await api.fetchAudioBlobUrl(assetId);
+      audioObjectUrlRef.current = objectUrl;
+      const audio = new Audio(objectUrl);
+      audioElRef.current = audio;
+      audio.onended = () => stopRecordedAudio();
+      audio.onerror = () => {
+        stopRecordedAudio();
+        setStatusMessage({ type: "error", text: "Unable to play this audio recording." });
+      };
+      setPlayingAssetId(assetId);
+      await audio.play();
+    } catch (err: any) {
+      stopRecordedAudio();
+      setStatusMessage({ type: "error", text: err?.message || "Failed to load audio recording." });
     }
   };
 
@@ -145,6 +215,19 @@ export default function VoicesPage() {
           Record your own voice notes with live waveform analysis or preview native AI speech models.
         </p>
       </div>
+
+      {statusMessage && (
+        <div
+          className={`p-3.5 rounded-xl text-xs flex items-center gap-2.5 ${
+            statusMessage.type === "success"
+              ? "bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
+              : "bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300"
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{statusMessage.text}</span>
+        </div>
+      )}
 
       {/* Tabs matching Reference Design Card 5 */}
       <div className="flex items-center gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80 max-w-xs">
@@ -222,7 +305,9 @@ export default function VoicesPage() {
                     <label className="font-semibold text-slate-700 dark:text-slate-300">
                       Speech Speed
                     </label>
-                    <span className="text-[10px] text-brand-600 font-bold">{speechSpeed}x ({speechSpeed === "1.0" ? "Normal" : speechSpeed < "1.0" ? "Slower" : "Faster"})</span>
+                    <span className="text-[10px] text-brand-600 font-bold">
+                      {speechSpeed}x ({Number(speechSpeed) === 1 ? "Normal" : Number(speechSpeed) < 1 ? "Slower" : "Faster"})
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -242,10 +327,12 @@ export default function VoicesPage() {
               </div>
 
               <button
-                onClick={() => alert("Voice settings saved for upcoming calls!")}
-                className="w-full py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 shadow-glow transition-all"
+                type="button"
+                onClick={handleSaveVoiceSettings}
+                disabled={isSavingSettings}
+                className="w-full py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 shadow-glow transition-all disabled:opacity-50"
               >
-                Save Voice Settings
+                {isSavingSettings ? "Saving..." : "Save Voice Settings"}
               </button>
             </div>
 
@@ -392,14 +479,23 @@ export default function VoicesPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <a
-                    href={`/api/v1/audio/${asset.id}/file`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-2.5 py-1 rounded-lg text-xs font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-950/60 hover:bg-brand-100"
+                  <button
+                    type="button"
+                    onClick={() => handleToggleRecordedPlayback(asset.id)}
+                    className="px-2.5 py-1 rounded-lg text-xs font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-950/60 hover:bg-brand-100 inline-flex items-center gap-1"
                   >
-                    Play
-                  </a>
+                    {playingAssetId === asset.id ? (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>Pause</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Play</span>
+                      </>
+                    )}
+                  </button>
                   <button
                     onClick={() => handleDeleteAsset(asset.id)}
                     className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"

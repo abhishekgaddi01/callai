@@ -47,28 +47,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    const savedToken = getStoredToken();
-    const savedUser = typeof window !== "undefined" ? localStorage.getItem("callmate_user") : null;
+    let active = true;
 
-    if (savedToken && savedUser) {
-      try {
-        setToken(savedToken);
-        setUser(JSON.parse(savedUser));
-        // Silently re-verify with backend
-        api.getProfile().then((userData) => {
-          setUser(userData);
-          localStorage.setItem("callmate_user", JSON.stringify(userData));
-        }).catch(() => {
-          // Token expired or invalid
-          removeStoredToken();
-          setToken(null);
-          setUser(null);
-        });
-      } catch (e) {
-        removeStoredToken();
+    const handleUnauthorized = () => {
+      if (!active) return;
+      setToken(null);
+      setUser(null);
+      setIsLoading(false);
+    };
+
+    window.addEventListener("callmate:unauthorized", handleUnauthorized);
+
+    const initAuth = async () => {
+      const savedToken = getStoredToken();
+      const savedUser = typeof window !== "undefined" ? localStorage.getItem("callmate_user") : null;
+
+      if (savedToken && savedUser) {
+        try {
+          setToken(savedToken);
+          setUser(JSON.parse(savedUser));
+          // Verify token with backend before releasing protected pages
+          const userData = await api.getProfile();
+          if (active) {
+            setUser(userData);
+            localStorage.setItem("callmate_user", JSON.stringify(userData));
+          }
+        } catch (err: any) {
+          if (active && (err?.status === 401 || err?.status === 403 || err instanceof SyntaxError)) {
+            removeStoredToken();
+            setToken(null);
+            setUser(null);
+          }
+        }
+      } else if (savedToken && !savedUser) {
+        try {
+          setToken(savedToken);
+          const userData = await api.getProfile();
+          if (active) {
+            setUser(userData);
+            localStorage.setItem("callmate_user", JSON.stringify(userData));
+          }
+        } catch (err: any) {
+          if (active && (err?.status === 401 || err?.status === 403)) {
+            removeStoredToken();
+            setToken(null);
+            setUser(null);
+          }
+        }
       }
-    }
-    setIsLoading(false);
+
+      if (active) {
+        setIsLoading(false);
+      }
+    };
+
+    initAuth();
+
+    return () => {
+      active = false;
+      window.removeEventListener("callmate:unauthorized", handleUnauthorized);
+    };
   }, []);
 
   const login = (newToken: string, newUser: User) => {

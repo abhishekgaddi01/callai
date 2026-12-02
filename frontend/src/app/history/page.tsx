@@ -21,8 +21,7 @@ import {
   Pause,
   LayoutGrid,
   List,
-  Sparkles,
-  DollarSign
+  Sparkles
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -230,14 +229,7 @@ export default function HistoryPage() {
     return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
 
-  const formatCost = (seconds?: number) => {
-    // Estimated carrier usage rate ($0.015 / minute or minimum $0.02)
-    const secs = seconds || 0;
-    const cost = Math.max(0.02, (secs / 60) * 0.018);
-    return `$${cost.toFixed(3)}`;
-  };
-
-  const getOutcomeBadge = (log: any, themeIdx: number) => {
+  const getOutcomeBadge = (log: any) => {
     if (log.status === "FAILED") {
       return { label: "Failed", bg: "bg-[#FFE4E6] text-[#BE123C] dark:bg-rose-950/60 dark:text-rose-300" };
     }
@@ -250,16 +242,7 @@ export default function HistoryPage() {
     if (log.status === "CANCELLED") {
       return { label: "Cancelled", bg: "bg-[#F1F5F9] text-[#475569] dark:bg-slate-800 dark:text-slate-300" };
     }
-    // Completed calls use the pastel badge matching Image 1
-    const labels = ["Excellent", "Average", "Well"];
-    const chosen = labels[themeIdx % labels.length];
-    if (chosen === "Excellent") {
-      return { label: "Excellent", bg: "bg-[#DCFCE7] text-[#15803D]" };
-    }
-    if (chosen === "Well") {
-      return { label: "Well", bg: "bg-[#DBEAFE] text-[#1D4ED8]" };
-    }
-    return { label: "Average", bg: "bg-[#FFEDD5] text-[#C2410C]" };
+    return { label: "Completed", bg: "bg-[#DCFCE7] text-[#15803D] dark:bg-emerald-950/60 dark:text-emerald-300" };
   };
 
   // Client-side date filter
@@ -422,7 +405,7 @@ export default function HistoryPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search contact, phone or carrier SID..."
+            placeholder="Search by contact name or phone..."
             className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none"
           />
           {search && (
@@ -446,7 +429,7 @@ export default function HistoryPage() {
       {isLoading ? (
         <div className="py-24 text-center space-y-3">
           <div className="w-9 h-9 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs text-slate-500 font-medium">Fetching verified call history from database...</p>
+          <p className="text-xs text-slate-500 font-medium">Loading call history...</p>
         </div>
       ) : filteredLogs.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8">
@@ -467,7 +450,7 @@ export default function HistoryPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {paginatedLogs.map((log, index) => {
             const theme = PASTEL_THEMES[index % PASTEL_THEMES.length];
-            const outcome = getOutcomeBadge(log, index);
+            const outcome = getOutcomeBadge(log);
             const contactName = log.contact?.name || log.recipient_phone || "Unknown Contact";
             const isPlayingThis = playingLogId === log.id;
 
@@ -507,16 +490,15 @@ export default function HistoryPage() {
                   </button>
                 </div>
 
-                {/* Middle Row: Duration/Time & Cost */}
+                {/* Middle Row: Time & Duration */}
                 <div className="flex items-center justify-between text-xs pt-1">
                   <div className={`flex items-center gap-1.5 ${theme.textSecondary} font-mono font-medium`}>
                     <Clock className="w-3.5 h-3.5 opacity-70" />
                     <span>{formatTime(log.created_at)}</span>
                   </div>
 
-                  <div className={`flex items-center gap-1 ${theme.textSecondary} font-bold`}>
-                    <DollarSign className="w-3.5 h-3.5 opacity-70" />
-                    <span>{formatCost(log.duration_seconds)}</span>
+                  <div className={`flex items-center gap-1 ${theme.textSecondary} font-mono font-semibold`}>
+                    <span>{formatDuration(log.duration_seconds)}</span>
                   </div>
                 </div>
 
@@ -551,13 +533,12 @@ export default function HistoryPage() {
                   <th className="py-3.5 px-4">Date & Time</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-4">Duration</th>
-                  <th className="py-3.5 px-4">Cost</th>
                   <th className="py-3.5 px-6 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {paginatedLogs.map((log, index) => {
-                  const outcome = getOutcomeBadge(log, index);
+                {paginatedLogs.map((log) => {
+                  const outcome = getOutcomeBadge(log);
                   const isPlayingThis = playingLogId === log.id;
 
                   return (
@@ -584,9 +565,6 @@ export default function HistoryPage() {
                       </td>
                       <td className="py-4 px-4 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {formatDuration(log.duration_seconds)}
-                      </td>
-                      <td className="py-4 px-4 font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {formatCost(log.duration_seconds)}
                       </td>
                       <td className="py-4 px-6 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">

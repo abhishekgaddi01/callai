@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -35,6 +35,14 @@ export default function LandingPage() {
   // Interactive Voice & Language Demo state
   const [selectedLang, setSelectedLang] = useState<"en" | "kn" | "hi">("en");
   const [isPlayingDemo, setIsPlayingDemo] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   const demoMessages = {
     en: {
@@ -337,10 +345,10 @@ export default function LandingPage() {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Simple CallMate AI Workflow
+              How It Works
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              From onboarding and message drafting to voice selection, scheduling, and call history.
+              Draft messages, choose a natural voice, schedule calls, and track transcripts in one place.
             </p>
           </div>
           <Link
@@ -386,15 +394,15 @@ export default function LandingPage() {
       </section>
 
       {/* =========================================================================
-          NEW FEATURES (REAL-WORLD USE) — Matching Image Section 11
+          CAPABILITIES — EVERYDAY CALLING TOOLS
           ========================================================================= */}
       <section id="features" className="max-w-6xl mx-auto space-y-6 scroll-mt-24">
         <div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            New Features <span className="text-base font-medium text-slate-500">(Real-World Use)</span>
+            Built for Everyday Calling
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Practical, reliable tools built for everyday personal and professional calling.
+            Practical, reliable tools for personal reminders and professional outreach.
           </p>
         </div>
 
@@ -430,14 +438,14 @@ export default function LandingPage() {
       </section>
 
       {/* =========================================================================
-          KEY FEATURES BAR — Matching Bottom Strip of Design Image
+          KEY HIGHLIGHTS BAR
           ========================================================================= */}
-      <section id="privacy" className="max-w-6xl mx-auto scroll-mt-24">
+      <section id="privacy" className="max-w-6xl mx-auto pb-4 scroll-mt-24">
         <div className="glass-card p-5 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-slate-800">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="shrink-0">
-              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Key Features</h3>
-              <p className="text-xs text-slate-500">Built for your daily life</p>
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Key Highlights</h3>
+              <p className="text-xs text-slate-500">Built for daily clarity & privacy</p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 flex-1">
               {keyHighlights.map((item) => {
@@ -456,41 +464,6 @@ export default function LandingPage() {
               })}
             </div>
           </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          ADMIN DASHBOARD & PLATFORM ADMINISTRATION FOOTER PORTAL
-          ========================================================================= */}
-      <section id="admin-hub" className="max-w-6xl mx-auto pb-4 scroll-mt-24">
-        <div className="glass-card p-6 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-slate-900/70 flex flex-col md:flex-row items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
-            <div className="w-11 h-11 rounded-2xl bg-slate-900 dark:bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                  Platform Administration & Admin Dashboard
-                </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                  Admin Login & RBAC
-                </span>
-              </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Manage users, monitor call statistics, inspect audit logs, and configure system settings.
-              </p>
-            </div>
-          </div>
-
-          <Link
-            href="/admin"
-            className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs transition-all shrink-0"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Open Admin Dashboard</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
         </div>
       </section>
     </div>

@@ -154,18 +154,35 @@ export default function SchedulesPage() {
       setSchedules(sList);
       setVoices(vList);
 
-      if (cList.length > 0 && !selectedContactId) {
-        setSelectedContactId(cList[0].id);
+      const contactIdFromQuery =
+        typeof window !== "undefined"
+          ? Number(new URLSearchParams(window.location.search).get("contact_id") || 0)
+          : 0;
+
+      if (cList.length > 0) {
+        if (contactIdFromQuery && cList.some((c: Contact) => c.id === contactIdFromQuery)) {
+          setSelectedContactId(contactIdFromQuery);
+        } else {
+          setSelectedContactId((prev) => (prev && cList.some((c: Contact) => c.id === prev) ? prev : cList[0].id));
+        }
       }
-      if (mList.length > 0 && !selectedMessageId) {
-        setSelectedMessageId(mList[0].id);
+      if (mList.length > 0) {
+        setSelectedMessageId((prev) => (prev && mList.some((m: Message) => m.id === prev) ? prev : mList[0].id));
       }
     } catch (e) {
       console.error("Error loading schedules data:", e);
     } finally {
       setIsLoading(false);
     }
-  }, [selectedContactId, selectedMessageId]);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -477,7 +494,7 @@ export default function SchedulesPage() {
             <span>Scheduling & Call Management</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Genuine background scheduling with contact validation, timezone accuracy ({userTimezone}), and provider dispatch.
+            Schedule voice calls in {userTimezone} with saved contacts, languages, and message previews.
           </p>
         </div>
 

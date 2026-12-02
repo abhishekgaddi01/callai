@@ -71,7 +71,7 @@ export default function AdminPage() {
   const [statusMessage, setStatusMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Real Admin Login Form State (when unauthenticated or non-admin)
-  const [loginEmail, setLoginEmail] = useState("abhishekpatrot30@gmail.com");
+  const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -504,7 +504,7 @@ export default function AdminPage() {
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="abhishekpatrot30@gmail.com"
+                placeholder="admin@example.com"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -521,20 +521,6 @@ export default function AdminPage() {
                 placeholder="••••••••"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
               />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginEmail("abhishekpatrot30@gmail.com");
-                  setLoginPassword("Abhi@1234");
-                }}
-                className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
-              >
-                <Key className="w-3 h-3" />
-                <span>Fill Main Admin Demo Credentials</span>
-              </button>
             </div>
 
             <button

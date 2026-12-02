@@ -10,7 +10,6 @@ import {
   Mic,
   Calendar,
   History,
-  User as UserIcon,
   Settings,
   ShieldCheck,
   LogOut,
@@ -37,19 +36,13 @@ export default function DashboardSidebar({ onQuickAddContact }: DashboardSidebar
     { href: "/contacts", label: "Contacts", icon: Users },
     { href: "/composer", label: "Create Message", icon: Sparkles },
     { href: "/voices", label: "Voice Studio", icon: Mic },
-    { href: "/schedules", label: "Calendar", icon: Calendar },
+    { href: "/schedules", label: "Schedules", icon: Calendar },
     { href: "/history", label: "Call History", icon: History },
-    { href: "/admin", label: "Admin Hub", icon: ShieldCheck },
-    { href: "/profile", label: "Profile", icon: UserIcon },
-    { href: "/profile?tab=preferences", label: "Settings", icon: Settings },
+    ...(isAdmin ? [{ href: "/admin", label: "Admin Panel", icon: ShieldCheck }] : []),
+    { href: "/profile", label: "Profile & Settings", icon: Settings },
   ];
 
-  const isActive = (href: string) => {
-    if (href.includes("?")) {
-      return pathname === href.split("?")[0] && typeof window !== "undefined" && window.location.search.includes("tab=preferences");
-    }
-    return pathname === href;
-  };
+  const isActive = (href: string) => pathname === href;
 
   return (
     <>

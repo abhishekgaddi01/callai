@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   X,
   Smartphone,
@@ -8,10 +8,10 @@ import {
   CheckCircle2,
   AlertCircle,
   FileSpreadsheet,
-  Users,
   CheckSquare,
   Square,
-  ArrowRight
+  Download,
+  ClipboardPaste
 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -30,7 +30,115 @@ interface ParsedContact {
   email?: string;
   company?: string;
   selected: boolean;
-  error?: string;
+  isValidPhone: boolean;
+}
+
+function splitName(fullName: string): { first: string; last: string; full: string } {
+  const cleaned = fullName.trim().replace(/\s+/g, " ");
+  if (!cleaned) return { first: "", last: "", full: "" };
+  const parts = cleaned.split(" ");
+  return {
+    first: parts[0] || "",
+    last: parts.slice(1).join(" ") || "",
+    full: cleaned,
+  };
+}
+
+function isPhoneValid(raw: string): boolean {
+  const digits = raw.replace(/\D/g, "");
+  return digits.length >= 7 && digits.length <= 15;
+}
+
+function parseCsvLine(line: string): string[] {
+  const result: string[] = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      result.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function parseVCard(text: string): ParsedContact[] {
+  const unfolded = text.replace(/\r?\n[ \t]/g, "");
+  const cards = unfolded.split(/BEGIN:VCARD/i).slice(1);
+  const parsed: ParsedContact[] = [];
+
+  cards.forEach((card, index) => {
+    const lines = card.split(/\r?\n/);
+    let fullName = "";
+    let firstName = "";
+    let lastName = "";
+    let phone = "";
+    let email = "";
+    let company = "";
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || /^END:VCARD/i.test(line)) continue;
+      const colonIdx = line.indexOf(":");
+      if (colonIdx === -1) continue;
+
+      const keyPart = line.slice(0, colonIdx).toUpperCase();
+      const valPart = line.slice(colonIdx + 1).trim();
+      const prop = keyPart.split(";")[0];
+
+      if (prop === "FN" && valPart) {
+        fullName = valPart;
+      } else if (prop === "N" && valPart) {
+        const parts = valPart.split(";");
+        lastName = (parts[0] || "").trim();
+        firstName = (parts[1] || "").trim();
+      } else if (prop === "TEL" && valPart && !phone) {
+        phone = valPart.replace(/^tel:/i, "").trim();
+      } else if (prop === "EMAIL" && valPart && !email) {
+        email = valPart;
+      } else if (prop === "ORG" && valPart && !company) {
+        company = valPart.split(";")[0].trim();
+      }
+    }
+
+    if (!phone) return;
+
+    if (!fullName) {
+      fullName = `${firstName} ${lastName}`.trim() || `Contact ${index + 1}`;
+    }
+    if (!firstName && !lastName) {
+      const split = splitName(fullName);
+      firstName = split.first;
+      lastName = split.last;
+    }
+
+    const valid = isPhoneValid(phone);
+    parsed.push({
+      id: `vcf-${index}-${Date.now()}`,
+      first_name: firstName,
+      last_name: lastName,
+      name: fullName,
+      phone,
+      email: email || undefined,
+      company: company || undefined,
+      selected: valid,
+      isValidPhone: valid,
+    });
+  });
+
+  return parsed;
 }
 
 export default function DeviceContactImportModal({
@@ -39,9 +147,12 @@ export default function DeviceContactImportModal({
   onImportComplete,
 }: DeviceContactImportModalProps) {
   const [isSupported, setIsSupported] = useState(false);
+  const [activeMode, setActiveMode] = useState<"file" | "paste">("file");
+  const [pasteText, setPasteText] = useState("");
   const [selectedContacts, setSelectedContacts] = useState<ParsedContact[]>([]);
   const [isImporting, setIsImporting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -50,9 +161,19 @@ export default function DeviceContactImportModal({
     }
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) {
+      setSelectedContacts([]);
+      setPasteText("");
+      setStatusMessage(null);
+      setIsImporting(false);
+      setActiveMode("file");
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  // Trigger Native Web Contact Picker API
+  // Trigger Native Web Contact Picker API (supported mobile browsers)
   const handleSelectFromDevice = async () => {
     setStatusMessage(null);
     try {
@@ -65,29 +186,36 @@ export default function DeviceContactImportModal({
         return;
       }
 
-      const parsed: ParsedContact[] = contacts.map((c: any, index: number) => {
-        const rawName = Array.isArray(c.name) ? c.name[0] : (c.name || "Contact");
-        const nameParts = String(rawName).trim().split(" ");
-        const fName = nameParts[0] || "Contact";
-        const lName = nameParts.slice(1).join(" ") || "";
-        const rawPhone = Array.isArray(c.tel) ? c.tel[0] : (c.tel || "");
-        const rawEmail = Array.isArray(c.email) ? c.email[0] : (c.email || "");
+      const parsed: ParsedContact[] = contacts
+        .map((c: any, index: number) => {
+          const rawName = Array.isArray(c.name) ? c.name[0] : (c.name || "Contact");
+          const split = splitName(String(rawName));
+          const rawPhone = String(Array.isArray(c.tel) ? c.tel[0] : (c.tel || "")).trim();
+          const rawEmail = String(Array.isArray(c.email) ? c.email[0] : (c.email || "")).trim();
+          const valid = isPhoneValid(rawPhone);
 
-        return {
-          id: `device-${index}-${Date.now()}`,
-          first_name: fName,
-          last_name: lName,
-          name: rawName,
-          phone: rawPhone,
-          email: rawEmail,
-          selected: true,
-        };
-      });
+          return {
+            id: `device-${index}-${Date.now()}`,
+            first_name: split.first || "Contact",
+            last_name: split.last,
+            name: split.full || "Contact",
+            phone: rawPhone,
+            email: rawEmail || undefined,
+            selected: valid,
+            isValidPhone: valid,
+          };
+        })
+        .filter((c: ParsedContact) => c.phone.length > 0);
+
+      if (parsed.length === 0) {
+        setStatusMessage({ type: "error", text: "Selected device contacts did not contain phone numbers." });
+        return;
+      }
 
       setSelectedContacts(parsed);
       setStatusMessage({
         type: "info",
-        text: `Selected ${parsed.length} contact${parsed.length === 1 ? "" : "s"} from your device. Review and confirm import below.`
+        text: `Loaded ${parsed.length} contact${parsed.length === 1 ? "" : "s"} from your device. Review and confirm below.`
       });
     } catch (err: any) {
       if (err.name !== "AbortError") {
@@ -99,23 +227,54 @@ export default function DeviceContactImportModal({
     }
   };
 
-  // CSV File Import Fallback (Supported on all Desktop & Mobile browsers)
-  const handleCSVUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Download sample CSV template
+  const handleDownloadTemplate = () => {
+    const sample = "First Name,Last Name,Phone,Email,Company\nAnanya,Sharma,+919876543210,ananya@example.com,CallMate\nRavi,Kumar,+919876500111,ravi@example.com,\n";
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "callmate-contacts-template.csv";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // CSV or vCard File Import (Works on all Desktop & Mobile browsers)
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     setStatusMessage(null);
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const fileName = file.name.toLowerCase();
     const reader = new FileReader();
+
     reader.onload = (event) => {
       try {
-        const text = event.target?.result as string;
-        const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
-        if (lines.length < 2) {
-          setStatusMessage({ type: "error", text: "CSV file is empty or missing headers." });
+        const rawText = String(event.target?.result || "").replace(/^\uFEFF/, "");
+
+        if (fileName.endsWith(".vcf") || /BEGIN:VCARD/i.test(rawText)) {
+          const parsedVcf = parseVCard(rawText);
+          if (parsedVcf.length === 0) {
+            setStatusMessage({ type: "error", text: "No valid contacts with phone numbers found in the vCard file." });
+            return;
+          }
+          setSelectedContacts(parsedVcf);
+          setStatusMessage({
+            type: "info",
+            text: `Loaded ${parsedVcf.length} contact${parsedVcf.length === 1 ? "" : "s"} from vCard. Review and confirm below.`
+          });
           return;
         }
 
-        const headers = lines[0].split(",").map((h) => h.trim().toLowerCase());
+        const lines = rawText.split(/\r?\n/).filter((line) => line.trim().length > 0);
+        if (lines.length < 2) {
+          setStatusMessage({ type: "error", text: "CSV file is empty or missing contact rows below the header." });
+          return;
+        }
+
+        const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
         const fNameIdx = headers.findIndex((h) => h.includes("first") || h === "fname");
         const lNameIdx = headers.findIndex((h) => h.includes("last") || h === "lname");
         const nameIdx = headers.findIndex((h) => h.includes("name") && !h.includes("first") && !h.includes("last"));
@@ -124,23 +283,24 @@ export default function DeviceContactImportModal({
         const compIdx = headers.findIndex((h) => h.includes("company") || h.includes("org"));
 
         if (phoneIdx === -1) {
-          setStatusMessage({ type: "error", text: "CSV must contain a 'Phone' or 'Mobile' column." });
+          setStatusMessage({ type: "error", text: "CSV must include a 'Phone' or 'Mobile' column header." });
           return;
         }
 
         const parsed: ParsedContact[] = [];
         for (let i = 1; i < lines.length; i++) {
-          const cols = lines[i].split(",").map((c) => c.trim().replace(/^["']|["']$/g, ""));
-          if (!cols[phoneIdx]) continue;
+          const cols = parseCsvLine(lines[i]);
+          const phoneVal = (cols[phoneIdx] || "").trim();
+          if (!phoneVal) continue;
 
-          let fName = fNameIdx !== -1 ? cols[fNameIdx] : "";
-          let lName = lNameIdx !== -1 ? cols[lNameIdx] : "";
-          let fullName = nameIdx !== -1 ? cols[nameIdx] : "";
+          let fName = fNameIdx !== -1 ? (cols[fNameIdx] || "").trim() : "";
+          let lName = lNameIdx !== -1 ? (cols[lNameIdx] || "").trim() : "";
+          let fullName = nameIdx !== -1 ? (cols[nameIdx] || "").trim() : "";
 
           if (!fName && !lName && fullName) {
-            const parts = fullName.split(" ");
-            fName = parts[0] || "";
-            lName = parts.slice(1).join(" ") || "";
+            const parts = splitName(fullName);
+            fName = parts.first;
+            lName = parts.last;
           } else if (!fullName) {
             fullName = `${fName} ${lName}`.trim();
           }
@@ -150,50 +310,118 @@ export default function DeviceContactImportModal({
             fullName = fName;
           }
 
+          const valid = isPhoneValid(phoneVal);
           parsed.push({
             id: `csv-${i}-${Date.now()}`,
             first_name: fName,
             last_name: lName,
             name: fullName,
-            phone: cols[phoneIdx],
-            email: emailIdx !== -1 ? cols[emailIdx] : undefined,
-            company: compIdx !== -1 ? cols[compIdx] : undefined,
-            selected: true,
+            phone: phoneVal,
+            email: emailIdx !== -1 && cols[emailIdx] ? cols[emailIdx].trim() : undefined,
+            company: compIdx !== -1 && cols[compIdx] ? cols[compIdx].trim() : undefined,
+            selected: valid,
+            isValidPhone: valid,
           });
         }
 
         if (parsed.length === 0) {
-          setStatusMessage({ type: "error", text: "No valid contacts found in the uploaded CSV." });
+          setStatusMessage({ type: "error", text: "No valid contacts found in the uploaded file." });
           return;
         }
 
         setSelectedContacts(parsed);
         setStatusMessage({
           type: "info",
-          text: `Loaded ${parsed.length} contacts from CSV. Review and confirm import below.`
+          text: `Loaded ${parsed.length} contact${parsed.length === 1 ? "" : "s"}. Review and confirm import below.`
         });
-      } catch (err: any) {
-        setStatusMessage({ type: "error", text: "Failed to parse CSV file. Please check format." });
+      } catch {
+        setStatusMessage({ type: "error", text: "Failed to parse the file. Please upload a valid .csv or .vcf file." });
       }
     };
+
     reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  // Parse pasted lines: "Name, Phone, Email(optional)" or "Name | Phone"
+  const handleParsePaste = () => {
+    setStatusMessage(null);
+    const lines = pasteText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    if (lines.length === 0) {
+      setStatusMessage({ type: "error", text: "Paste one contact per line, e.g. Ravi Kumar, +919876543210." });
+      return;
+    }
+
+    const parsed: ParsedContact[] = [];
+    lines.forEach((line, idx) => {
+      const parts = line.includes("|") ? line.split("|").map((p) => p.trim()) : parseCsvLine(line);
+      if (parts.length === 1) {
+        const rawPhone = parts[0];
+        const valid = isPhoneValid(rawPhone);
+        parsed.push({
+          id: `paste-${idx}-${Date.now()}`,
+          first_name: `Contact ${idx + 1}`,
+          last_name: "",
+          name: `Contact ${idx + 1}`,
+          phone: rawPhone,
+          selected: valid,
+          isValidPhone: valid,
+        });
+        return;
+      }
+
+      const split = splitName(parts[0] || `Contact ${idx + 1}`);
+      const phone = parts[1] || "";
+      const email = parts[2] && parts[2].includes("@") ? parts[2] : undefined;
+      const valid = isPhoneValid(phone);
+      parsed.push({
+        id: `paste-${idx}-${Date.now()}`,
+        first_name: split.first || `Contact ${idx + 1}`,
+        last_name: split.last,
+        name: split.full || `Contact ${idx + 1}`,
+        phone,
+        email,
+        selected: valid,
+        isValidPhone: valid,
+      });
+    });
+
+    if (parsed.length === 0) {
+      setStatusMessage({ type: "error", text: "Could not detect any contacts from the pasted text." });
+      return;
+    }
+
+    setSelectedContacts(parsed);
+    setStatusMessage({
+      type: "info",
+      text: `Parsed ${parsed.length} contact${parsed.length === 1 ? "" : "s"}. Review and confirm import below.`
+    });
   };
 
   const toggleSelectAll = () => {
-    const allSelected = selectedContacts.every((c) => c.selected);
-    setSelectedContacts(selectedContacts.map((c) => ({ ...c, selected: !allSelected })));
+    const selectable = selectedContacts.filter((c) => c.isValidPhone);
+    const allSelected = selectable.length > 0 && selectable.every((c) => c.selected);
+    setSelectedContacts(
+      selectedContacts.map((c) => (c.isValidPhone ? { ...c, selected: !allSelected } : c))
+    );
   };
 
   const toggleContact = (id: string) => {
     setSelectedContacts(
-      selectedContacts.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c))
+      selectedContacts.map((c) =>
+        c.id === id && c.isValidPhone ? { ...c, selected: !c.selected } : c
+      )
     );
   };
 
   const handleExecuteImport = async () => {
-    const toImport = selectedContacts.filter((c) => c.selected);
+    const toImport = selectedContacts.filter((c) => c.selected && c.isValidPhone);
     if (toImport.length === 0) {
-      setStatusMessage({ type: "error", text: "Please select at least one contact to import." });
+      setStatusMessage({ type: "error", text: "Please select at least one valid contact to import." });
       return;
     }
 
@@ -227,6 +455,8 @@ export default function DeviceContactImportModal({
     }
   };
 
+  const selectedCount = selectedContacts.filter((c) => c.selected && c.isValidPhone).length;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div className="glass-card max-w-xl w-full max-h-[92vh] flex flex-col rounded-3xl border border-slate-200 dark:border-slate-800 shadow-glow relative overflow-hidden bg-white dark:bg-slate-900">
@@ -234,19 +464,23 @@ export default function DeviceContactImportModal({
         <div className="px-6 py-5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 flex items-center justify-center shadow-xs">
-              <Smartphone className="w-5 h-5" />
+              <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white leading-tight">
                 Import Contacts
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Import contacts from your mobile device or a CSV address book.
+                {isSupported
+                  ? "Pick contacts from your phone, upload CSV/vCard, or paste a list."
+                  : "Upload a CSV or vCard (.vcf) file, or paste contacts directly."}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close import modal"
             className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -274,85 +508,137 @@ export default function DeviceContactImportModal({
             </div>
           )}
 
-          {/* Action Trigger Buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {/* Device Contact Picker */}
-            <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex flex-col justify-between space-y-3">
+          {/* Native Mobile Device Contact Picker (only shown when supported by browser) */}
+          {isSupported && (
+            <div className="p-4 rounded-2xl border border-brand-200/80 dark:border-brand-800/60 bg-brand-50/40 dark:bg-brand-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 text-brand-600 dark:text-brand-400">
                   <Smartphone className="w-4 h-4" />
                   <p className="text-xs font-bold text-slate-900 dark:text-white">Device Contact Picker</p>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {isSupported
-                    ? "Select individual contacts from your phone's address book."
-                    : "Supported on Chrome Android and modern mobile browsers."}
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Select contacts directly from your phone&apos;s address book.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={handleSelectFromDevice}
+                className="py-2 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 shadow-glow transition-all flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Choose Contacts</span>
+              </button>
+            </div>
+          )}
 
-              {isSupported ? (
+          {/* Desktop & Universal Import Switcher */}
+          <div className="flex items-center gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/60">
+            <button
+              type="button"
+              onClick={() => setActiveMode("file")}
+              className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                activeMode === "file"
+                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+              }`}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <span>CSV / vCard Upload</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveMode("paste")}
+              className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                activeMode === "paste"
+                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+              }`}
+            >
+              <ClipboardPaste className="w-3.5 h-3.5 text-brand-600" />
+              <span>Quick Paste</span>
+            </button>
+          </div>
+
+          {activeMode === "file" ? (
+            <div className="p-5 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/30 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    Upload Contacts File (.csv or .vcf)
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Supports spreadsheets (Name, Phone, Email) and phone vCard exports.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={handleSelectFromDevice}
-                  className="w-full py-2 px-3 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 shadow-glow transition-all flex items-center justify-center gap-1.5"
+                  onClick={handleDownloadTemplate}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline shrink-0"
                 >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>Choose Contacts</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Sample CSV</span>
                 </button>
-              ) : (
-                <div className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900">
-                  Web Contact Picker is inactive in desktop browser mode. Use CSV upload below.
-                </div>
-              )}
-            </div>
-
-            {/* CSV File Upload */}
-            <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex flex-col justify-between space-y-3">
-              <div>
-                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">CSV File Import</p>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Upload a standard spreadsheet with Name, Phone, and Email headers.
-                </p>
               </div>
 
-              <label className="w-full py-2 px-3 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer text-center flex items-center justify-center gap-1.5 shadow-xs transition-all">
-                <Upload className="w-3.5 h-3.5 text-brand-500" />
-                <span>Upload CSV File</span>
+              <label className="w-full py-3 px-4 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer text-center flex items-center justify-center gap-2 shadow-xs transition-all">
+                <Upload className="w-4 h-4 text-brand-500" />
+                <span>Select CSV or vCard (.vcf) File</span>
                 <input
+                  ref={fileInputRef}
                   type="file"
-                  accept=".csv,text/csv"
-                  onChange={handleCSVUpload}
+                  accept=".csv,text/csv,.vcf,text/vcard,text/x-vcard"
+                  onChange={handleFileUpload}
                   className="hidden"
                 />
               </label>
             </div>
-          </div>
+          ) : (
+            <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-3">
+              <div>
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  Paste Contacts List
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  One contact per line: <code className="font-mono">Name, Phone, Email (optional)</code>
+                </p>
+              </div>
+              <textarea
+                rows={4}
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                placeholder={"Ananya Sharma, +919876543210, ananya@example.com\nRavi Kumar, 9876500111"}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 outline-none resize-none"
+              />
+              <button
+                type="button"
+                onClick={handleParsePaste}
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 dark:bg-brand-600 dark:hover:bg-brand-500 transition-colors"
+              >
+                Preview Contacts
+              </button>
+            </div>
+          )}
 
           {/* Selected Contacts Preview */}
           {selectedContacts.length > 0 && (
             <div className="mt-4 space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={toggleSelectAll}
-                    className="text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center gap-1"
-                  >
-                    {selectedContacts.every((c) => c.selected) ? (
-                      <CheckSquare className="w-4 h-4" />
-                    ) : (
-                      <Square className="w-4 h-4" />
-                    )}
-                    <span>
-                      {selectedContacts.filter((c) => c.selected).length} of {selectedContacts.length} Selected
-                    </span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  className="text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center gap-1"
+                >
+                  {selectedCount > 0 && selectedCount === selectedContacts.filter((c) => c.isValidPhone).length ? (
+                    <CheckSquare className="w-4 h-4" />
+                  ) : (
+                    <Square className="w-4 h-4" />
+                  )}
+                  <span>
+                    {selectedCount} of {selectedContacts.length} Selected
+                  </span>
+                </button>
                 <span className="text-[11px] text-slate-400">
-                  Duplicates in your account will be skipped automatically
+                  Duplicates are skipped automatically
                 </span>
               </div>
 
@@ -361,15 +647,17 @@ export default function DeviceContactImportModal({
                   <div
                     key={contact.id}
                     onClick={() => toggleContact(contact.id)}
-                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
-                      contact.selected
-                        ? "bg-brand-50/50 dark:bg-brand-950/40 border-brand-300 dark:border-brand-800"
-                        : "bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-60"
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-all ${
+                      !contact.isValidPhone
+                        ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900/50 opacity-75 cursor-not-allowed"
+                        : contact.selected
+                        ? "bg-brand-50/50 dark:bg-brand-950/40 border-brand-300 dark:border-brand-800 cursor-pointer"
+                        : "bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-60 cursor-pointer"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="text-brand-600">
-                        {contact.selected ? (
+                        {contact.selected && contact.isValidPhone ? (
                           <CheckSquare className="w-4 h-4" />
                         ) : (
                           <Square className="w-4 h-4 text-slate-400" />
@@ -377,10 +665,10 @@ export default function DeviceContactImportModal({
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                          {contact.first_name} {contact.last_name}
+                          {contact.name}
                         </p>
-                        <p className="text-[11px] font-mono text-slate-500">
-                          {contact.phone}
+                        <p className={`text-[11px] font-mono ${contact.isValidPhone ? "text-slate-500" : "text-rose-600"}`}>
+                          {contact.phone} {!contact.isValidPhone && "(Invalid phone number)"}
                         </p>
                       </div>
                     </div>
@@ -410,7 +698,7 @@ export default function DeviceContactImportModal({
           <button
             type="button"
             onClick={handleExecuteImport}
-            disabled={isImporting || selectedContacts.filter((c) => c.selected).length === 0}
+            disabled={isImporting || selectedCount === 0}
             className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 shadow-glow disabled:opacity-50 transition-all flex items-center gap-2"
           >
             {isImporting ? (
@@ -419,7 +707,7 @@ export default function DeviceContactImportModal({
                 <span>Importing...</span>
               </>
             ) : (
-              <span>Import Selected ({selectedContacts.filter((c) => c.selected).length})</span>
+              <span>Import Selected ({selectedCount})</span>
             )}
           </button>
         </div>
@@ -427,4 +715,3 @@ export default function DeviceContactImportModal({
     </div>
   );
 }
-

@@ -38,32 +38,24 @@ export default function RootLayout({
                 <span>Your Personal AI Call Assistant</span>
               </div>
               <nav aria-label="Footer Navigation" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[12px]">
-                <a href="/#about" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">About</a>
+                <Link href="/#top" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">Home</Link>
                 <span>•</span>
-                <a href="/#features" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">Features</a>
+                <Link href="/#features" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">Features</Link>
                 <span>•</span>
-                <a href="/#privacy" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">Privacy Policy</a>
+                <Link href="/login" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">Login</Link>
                 <span>•</span>
-                <a href="/#terms" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">Terms of Service</a>
-                <span>•</span>
-                <a href="/#support" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">Contact Support</a>
-                <span>•</span>
-                <a href="/login" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">Login</a>
-                <span>•</span>
-                <a href="/register" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline">Sign Up</a>
+                <Link href="/register" className="font-semibold text-brand-600 dark:text-brand-400 hover:underline">Get Started</Link>
                 <span>•</span>
                 <Link
                   href="/admin"
-                  className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60 transition-colors"
+                  className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60 transition-colors"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>Admin Dashboard</span>
                 </Link>
               </nav>
-              <div className="text-[11px] text-slate-400 flex items-center gap-2">
+              <div className="text-[11px] text-slate-400">
                 <span>© 2026 CallMate AI</span>
-                <span>•</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-medium">DPDP Aligned</span>
               </div>
             </div>
           </footer>
