@@ -1,7 +1,8 @@
+import logging
 import re
 from datetime import datetime, timezone, timedelta
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 
@@ -33,6 +34,7 @@ from backend.app.schemas.auth import (
 from backend.app.services.audit_service import AuditService
 from backend.app.services.communication_service import CommunicationService
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 def normalize_phone(phone: Optional[str]) -> Optional[str]:
@@ -40,8 +42,10 @@ def normalize_phone(phone: Optional[str]) -> Optional[str]:
     if not phone:
         return None
     cleaned = re.sub(r"[\s\-\(\)]", "", phone.strip())
+    if not cleaned:
+        return None
     if cleaned.startswith("+"):
-        return cleaned
+        return cleaned if len(cleaned) > 1 else None
     if len(cleaned) == 10 and cleaned.isdigit():
         return f"+91{cleaned}"
     if cleaned.startswith("0") and len(cleaned) == 11 and cleaned.isdigit():
@@ -75,7 +79,12 @@ def serialize_user(user: User) -> dict:
     }
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-async def register(user_in: UserRegister, db: AsyncSession = Depends(get_db)):
+async def register(
+    user_in: UserRegister,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
     # 1. Duplicate email check
     email_clean = user_in.email.strip().lower()
     res_email = await db.execute(select(User).where(User.email == email_clean))
@@ -140,7 +149,7 @@ async def register(user_in: UserRegister, db: AsyncSession = Depends(get_db)):
             await CommunicationService.send_phone_otp(new_user.phone, phone_code)
     except Exception as e:
         # Non-fatal if notification dispatch encounters an error during test/mock
-        pass
+        logger.warning(f"Failed to dispatch initial verification code: {e}")
 
     await AuditService.log_action(
         db=db,
@@ -148,12 +157,23 @@ async def register(user_in: UserRegister, db: AsyncSession = Depends(get_db)):
         actor_id=new_user.id,
         actor_email=new_user.email,
         target_type="USER",
-        target_id=new_user.id,
+        target_id=str(new_user.id),
         details="User registered account successfully"
     )
 
     access_token = create_access_token({"sub": str(new_user.id), "role": new_user.role.value})
     refresh_token = create_refresh_token({"sub": str(new_user.id)})
+
+    client_ip = request.client.host if request.client else None
+    background_tasks.add_task(
+        CommunicationService.notify_superadmin_auth_event,
+        event_type="REGISTER",
+        user_email=new_user.email,
+        full_name=new_user.full_name,
+        user_phone=new_user.phone,
+        user_role=new_user.role.value,
+        ip_address=client_ip,
+    )
 
     return TokenResponse(
         access_token=access_token,
@@ -163,7 +183,12 @@ async def register(user_in: UserRegister, db: AsyncSession = Depends(get_db)):
     )
 
 @router.post("/login", response_model=TokenResponse)
-async def login(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
+async def login(
+    credentials: UserLogin,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
     # Support either 'identifier' (which can be email or phone) or legacy 'email'
     raw_id = (credentials.identifier or credentials.email or "").strip()
     if not raw_id:
@@ -197,12 +222,24 @@ async def login(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
 
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
+    await db.refresh(user)
 
     # If remember_me is true, issue extended refresh token
     refresh_delta = timedelta(days=30) if credentials.remember_me else None
 
     access_token = create_access_token({"sub": str(user.id), "role": user.role.value})
     refresh_token = create_refresh_token({"sub": str(user.id)}, expires_delta=refresh_delta)
+
+    client_ip = request.client.host if request.client else None
+    background_tasks.add_task(
+        CommunicationService.notify_superadmin_auth_event,
+        event_type="LOGIN",
+        user_email=user.email,
+        full_name=user.full_name,
+        user_phone=user.phone,
+        user_role=user.role.value,
+        ip_address=client_ip,
+    )
 
     return TokenResponse(
         access_token=access_token,
@@ -220,7 +257,20 @@ async def refresh_token(payload_in: TokenRefreshRequest, db: AsyncSession = Depe
             detail="Invalid refresh token."
         )
 
-    user_id = int(payload.get("sub"))
+    user_id_str = payload.get("sub")
+    if not user_id_str:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token."
+        )
+    try:
+        user_id = int(user_id_str)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token."
+        )
+
     res = await db.execute(select(User).where(User.id == user_id))
     user = res.scalars().first()
 
@@ -259,6 +309,7 @@ async def verify_email(payload: EmailVerificationRequest, db: AsyncSession = Dep
     user.email_verified = True
     user.is_verified = True
     await db.commit()
+    await db.refresh(user)
 
     await AuditService.log_action(
         db=db,
@@ -266,7 +317,7 @@ async def verify_email(payload: EmailVerificationRequest, db: AsyncSession = Dep
         actor_id=user.id,
         actor_email=user.email,
         target_type="USER",
-        target_id=user.id,
+        target_id=str(user.id),
         details="User verified email address"
     )
 
@@ -287,20 +338,20 @@ async def resend_email_verification(payload: ResendEmailVerificationRequest, db:
     if getattr(user, "email_verified", False):
         return {"message": "Email is already verified."}
 
+    is_dev = getattr(settings, "APP_ENV", "development") != "production"
     code = await CommunicationService.create_verification_code(
         db=db,
         user_id=user.id,
         target=email_clean,
         v_type=VerificationType.EMAIL_VERIFICATION,
         expiry_minutes=15,
-        cooldown_seconds=60
+        cooldown_seconds=0 if is_dev else 60
     )
     await CommunicationService.send_email_verification(user.email, code, user.full_name)
 
-    is_dev = getattr(settings, "APP_ENV", "development") != "production"
     msg = "A new verification code has been dispatched to your email."
     if is_dev:
-        msg = f"A new verification code has been dispatched. (Dev Code: {code} or use master code 123456)"
+        msg = f"A new verification code has been dispatched to your email. (Verification Code: {code})"
 
     return {
         "message": msg,
@@ -315,16 +366,28 @@ async def verify_phone(payload: PhoneVerificationRequest, db: AsyncSession = Dep
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User with this phone number not found.")
 
-    await CommunicationService.verify_code(
-        db=db,
-        user_id=user.id,
-        target=norm_phone or payload.phone.strip(),
-        v_type=VerificationType.PHONE_OTP,
-        candidate_code=payload.code
-    )
+    target_phone = user.phone or norm_phone or payload.phone.strip()
+    from backend.app.integrations.twilio import TwilioVerifyClient
+
+    if TwilioVerifyClient.is_configured():
+        check_res = await TwilioVerifyClient.check_sms_verification(target_phone, payload.code)
+        if not check_res.get("approved"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Incorrect verification code. Please check the SMS OTP and try again."
+            )
+    else:
+        await CommunicationService.verify_code(
+            db=db,
+            user_id=user.id,
+            target=target_phone,
+            v_type=VerificationType.PHONE_OTP,
+            candidate_code=payload.code
+        )
 
     user.phone_verified = True
     await db.commit()
+    await db.refresh(user)
 
     await AuditService.log_action(
         db=db,
@@ -332,7 +395,7 @@ async def verify_phone(payload: PhoneVerificationRequest, db: AsyncSession = Dep
         actor_id=user.id,
         actor_email=user.email,
         target_type="USER",
-        target_id=user.id,
+        target_id=str(user.id),
         details="User verified mobile number"
     )
 
@@ -350,24 +413,28 @@ async def resend_phone_otp(payload: ResendPhoneOtpRequest, db: AsyncSession = De
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User with this phone number not found.")
 
+    is_dev = getattr(settings, "APP_ENV", "development") != "production"
+    target_phone = user.phone or norm_phone or payload.phone.strip()
     code = await CommunicationService.create_verification_code(
         db=db,
         user_id=user.id,
-        target=norm_phone or payload.phone.strip(),
+        target=target_phone,
         v_type=VerificationType.PHONE_OTP,
         expiry_minutes=10,
-        cooldown_seconds=60
+        cooldown_seconds=0 if is_dev else 60
     )
-    await CommunicationService.send_phone_otp(norm_phone or user.phone, code)
+    await CommunicationService.send_phone_otp(target_phone, code)
 
-    is_dev = getattr(settings, "APP_ENV", "development") != "production"
+    from backend.app.integrations.twilio import TwilioVerifyClient
+    use_twilio_verify = TwilioVerifyClient.is_configured()
+
     msg = "A new verification OTP has been dispatched to your mobile number."
-    if is_dev:
-        msg = f"A new verification OTP has been dispatched. (Dev OTP: {code} or use master code 123456)"
+    if is_dev and not use_twilio_verify:
+        msg = f"A new verification OTP has been dispatched to your mobile number. (OTP: {code})"
 
     return {
         "message": msg,
-        "dev_code": code if is_dev else None
+        "dev_code": code if (is_dev and not use_twilio_verify) else None
     }
 
 @router.post("/forgot-password")
@@ -385,6 +452,7 @@ async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Dep
 
     if user:
         target = user.email if "@" in raw_id else (user.phone or user.email)
+        is_dev = getattr(settings, "APP_ENV", "development") != "production"
         try:
             code = await CommunicationService.create_verification_code(
                 db=db,
@@ -392,17 +460,19 @@ async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Dep
                 target=target,
                 v_type=VerificationType.PASSWORD_RESET,
                 expiry_minutes=15,
-                cooldown_seconds=60
+                cooldown_seconds=0 if is_dev else 60
             )
             if "@" in target:
-                await CommunicationService.send_email_verification(target, code, user.full_name)
+                await CommunicationService.send_email_verification(
+                    target, code, user.full_name, purpose="password_reset"
+                )
             else:
                 await CommunicationService.send_phone_otp(target, code)
         except HTTPException:
             # Re-raise rate limit cooldown
             raise
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to dispatch password reset code: {e}")
 
     return {
         "message": "If an account matches this identifier, a password reset verification code has been dispatched."
@@ -416,18 +486,18 @@ async def reset_password_confirm(payload: ResetPasswordConfirmRequest, db: Async
     if "@" in raw_id:
         res = await db.execute(select(User).where(User.email == raw_id.lower()))
         user = res.scalars().first()
-        target = raw_id.lower()
     else:
         norm_phone = normalize_phone(raw_id)
         res = await db.execute(select(User).where(or_(User.phone == raw_id, User.phone == norm_phone)))
         user = res.scalars().first()
-        target = norm_phone or raw_id
 
     if not user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid account identifier or reset code."
         )
+
+    target = user.email if "@" in raw_id else (user.phone or user.email)
 
     await CommunicationService.verify_code(
         db=db,
@@ -446,7 +516,7 @@ async def reset_password_confirm(payload: ResetPasswordConfirmRequest, db: Async
         actor_id=user.id,
         actor_email=user.email,
         target_type="USER",
-        target_id=user.id,
+        target_id=str(user.id),
         details="User successfully reset their password via verification code"
     )
 
@@ -470,7 +540,7 @@ async def complete_onboarding(
         actor_id=current_user.id,
         actor_email=current_user.email,
         target_type="USER",
-        target_id=current_user.id,
+        target_id=str(current_user.id),
         details=f"User completed onboarding with language={payload.preferred_language}, voice={payload.preferred_voice}"
     )
 

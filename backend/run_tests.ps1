@@ -15,9 +15,13 @@ if (-Not (Test-Path $pythonExe)) {
     exit 1
 }
 
-Set-Location $scriptDir
-& $pythonExe -m pytest tests/ -v
-$exitCode = $LASTEXITCODE
+Push-Location $scriptDir
+try {
+    & $pythonExe -m pytest tests/ -v
+    $exitCode = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
 
 if (Test-Path (Join-Path $scriptDir "test_callmate.db")) {
     Remove-Item -Force (Join-Path $scriptDir "test_callmate.db") -ErrorAction SilentlyContinue

@@ -2,13 +2,12 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from fastapi.responses import JSONResponse
 import logging
 
 from backend.app.core.config import settings
-from backend.app.core.database import init_db
+from backend.app.core.database import init_db, engine
 from backend.app.services.storage_service import StorageService
 from backend.app.worker.scheduler import run_scheduler_loop
 
@@ -40,9 +39,16 @@ async def lifespan(app: FastAPI):
     
     # Launch background scheduler task
     scheduler_task = asyncio.create_task(run_scheduler_loop(poll_interval_seconds=15))
-    yield
-    # Shutdown
-    scheduler_task.cancel()
+    try:
+        yield
+    finally:
+        # Clean Shutdown
+        scheduler_task.cancel()
+        try:
+            await scheduler_task
+        except asyncio.CancelledError:
+            pass
+        await engine.dispose()
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -54,28 +60,29 @@ app = FastAPI(
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc: Exception):
     logger.error(f"Unhandled server error on {request.method} {request.url.path}: {exc}", exc_info=True)
+    detail = (
+        "Internal server error"
+        if settings.APP_ENV.lower() == "production"
+        else f"Backend server exception: {str(exc)}"
+    )
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Backend server exception: {str(exc)}"}
+        content={"detail": detail}
     )
 
 # CORS Middleware
+cors_origins = list(dict.fromkeys([*settings.BACKEND_CORS_ORIGINS, settings.FRONTEND_URL]))
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    ],
-    allow_origin_regex=r"^https?://.*$",
+    allow_origins=cors_origins,
+    allow_origin_regex=r"^https?://.*$" if settings.APP_ENV != "production" else None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # Include API v1 Routers
-api_v1 = f"{settings.API_V1_STR}"
+api_v1 = settings.API_V1_STR.rstrip("/")
 app.include_router(auth_router, prefix=f"{api_v1}/auth", tags=["Authentication"])
 app.include_router(profile_router, prefix=f"{api_v1}/profile", tags=["User Profile"])
 app.include_router(dashboard_router, prefix=f"{api_v1}/dashboard", tags=["User Dashboard"])

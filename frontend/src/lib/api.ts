@@ -1,6 +1,8 @@
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
-  (typeof window !== "undefined" ? "/api/v1" : "http://127.0.0.1:8000/api/v1");
+  (typeof window !== "undefined"
+    ? "/api/v1"
+    : `${(process.env.BACKEND_URL || "http://127.0.0.1:8000").replace(/\/+$/, "")}/api/v1`);
 
 export class ApiError extends Error {
   status: number;
@@ -80,9 +82,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}, retries: 
       } else if (res.status === 401) {
         message = "Not authenticated";
       } else if (res.status === 500) {
-        message = "Backend server error (500). Please ensure the FastAPI backend is running on http://127.0.0.1:8000.";
+        message = "Server error (500). Please try again shortly.";
       } else if (res.status === 502 || res.status === 503 || res.status === 504) {
-        message = `Backend gateway error (${res.status}). The server might still be starting up or unreachable.`;
+        message = `Server temporarily unavailable (${res.status}). Please try again in a moment.`;
       } else {
         message = `Request failed with status ${res.status}`;
       }
@@ -96,7 +98,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}, retries: 
       await new Promise((resolve) => setTimeout(resolve, 600));
       return request<T>(endpoint, options, retries - 1);
     }
-    throw new ApiError(500, err.message || "Network error. Please ensure the backend is running on http://127.0.0.1:8000.");
+    throw new ApiError(500, err.message || "Network error. Unable to reach the server. Please check your connection and try again.");
   }
 }
 

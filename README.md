@@ -13,7 +13,9 @@ AI-callassistant/
 ├── backend/                   # Independent FastAPI Backend Service (Python 3.12)
 │   ├── app/                   # API routes, Core, Models, Schemas, Services, Worker
 │   ├── scripts/               # Admin bootstrap and migration runners
-│   ├── tests/                 # 22 automated Pytest test suites (100% passing)
+│   ├── storage/               # Audio uploads and local media storage
+│   ├── tests/                 # Automated Pytest test suites
+│   ├── callmate.db            # SQLite development database
 │   ├── Dockerfile             # Self-contained backend Docker image
 │   ├── requirements.txt       # Python dependencies
 │   ├── run.py                 # Backend entrypoint (uvicorn reload)
@@ -24,7 +26,7 @@ AI-callassistant/
 │   └── .env.example           # Environment template
 │
 ├── frontend/                  # Independent Next.js 15 Web Application (TypeScript)
-│   ├── public/                # Static assets, favicons, audio preview files
+│   ├── public/                # Static assets and audio preview files
 │   ├── src/                   # Next.js App router, UI components, context, API client
 │   ├── Dockerfile             # Self-contained multi-stage frontend Docker image
 │   ├── package.json           # Frontend dependencies and scripts
@@ -35,10 +37,9 @@ AI-callassistant/
 │   └── .env.local.example     # Frontend environment template
 │
 ├── docker-compose.yml         # Container orchestration (FastAPI, Next.js, Postgres, Redis)
+├── package.json               # Root npm workspace shortcuts (dev, build, typecheck, test)
 ├── run_dev.ps1                # Unified 1-click development runner (starts both)
-├── run_tests.ps1              # Unified 1-click test runner (runs all 22 tests)
-├── callmate.db                # SQLite development database
-├── .env.example               # Root environment template
+├── run_tests.ps1              # Unified 1-click test runner
 └── PROJECT_RULES.md           # Architectural rules and security guidelines
 ```
 
@@ -77,7 +78,9 @@ AI-callassistant/
 
 ### 1. Unified 1-Click Development Runner (Starts Both)
 ```powershell
-# From project root:
+# From project root (via npm or PowerShell):
+npm run dev
+# Or:
 .\run_dev.ps1
 ```
 This automatically starts:
@@ -130,18 +133,21 @@ npm run dev
 
 ### Unified Test Runner (Pytest)
 ```powershell
-# From project root:
+# From project root (via npm or PowerShell):
+npm test
+# Or:
 .\run_tests.ps1
 
 # Or from backend directory:
 cd backend
 .\run_tests.ps1
 ```
-**Results:** `22 passed in 15.01s` (100% pass rate across auth, rbac, sub-admin management, phone normalization, scheduling, metrics, and multilingual AI).
+**Results:** `23 passed` across auth, RBAC, sub-admin management, phone normalization, scheduling, metrics, and multilingual AI.
 
-### Frontend Production Build
+### Frontend Typecheck & Production Build
 ```powershell
-npm run build --prefix frontend
+npm run typecheck
+npm run build
 ```
 **Results:** `Compiled successfully • Generating static pages (21/21)` (Zero TypeScript or bundling errors).
 

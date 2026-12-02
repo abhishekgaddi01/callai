@@ -542,7 +542,34 @@ async def get_service_health(
         last_checked=now
     ))
 
-    # 6. Object Storage
+    # 6. Email Delivery (SMTP)
+    has_smtp = bool(getattr(settings, "SMTP_HOST", "").strip())
+    services.append(ServiceHealthItem(
+        name="Email Delivery (SMTP)",
+        status="CONNECTED" if has_smtp else "STANDBY (DEV)",
+        details=(
+            f"SMTP relay active via {settings.SMTP_HOST}:{settings.SMTP_PORT}"
+            if has_smtp
+            else "Logging fallback active. Configure SMTP_HOST and credentials in backend/.env for live email delivery."
+        ),
+        last_checked=now
+    ))
+
+    # 7. SMS OTP (Twilio Verify v2)
+    from backend.app.integrations.twilio import TwilioVerifyClient
+    has_twilio_verify = TwilioVerifyClient.is_configured()
+    services.append(ServiceHealthItem(
+        name="SMS OTP (Twilio Verify v2)",
+        status="CONNECTED" if has_twilio_verify else "STANDBY (DEV)",
+        details=(
+            f"Twilio Verify Service active ({settings.TWILIO_VERIFY_SERVICE_SID})"
+            if has_twilio_verify
+            else "Logging fallback active. Configure TWILIO_VERIFY_SERVICE_SID in backend/.env for live SMS OTP."
+        ),
+        last_checked=now
+    ))
+
+    # 7. Object Storage
     services.append(ServiceHealthItem(
         name="Audio Storage Repository",
         status="HEALTHY",

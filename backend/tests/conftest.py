@@ -35,10 +35,17 @@ TestSessionLocal = async_sessionmaker(
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
 async def setup_test_db():
+    # Disable outbound SMTP and Twilio Verify network calls during automated test suite runs
+    original_smtp_host = settings.SMTP_HOST
+    original_twilio_verify_sid = settings.TWILIO_VERIFY_SERVICE_SID
+    settings.SMTP_HOST = ""
+    settings.TWILIO_VERIFY_SERVICE_SID = ""
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield
+    settings.SMTP_HOST = original_smtp_host
+    settings.TWILIO_VERIFY_SERVICE_SID = original_twilio_verify_sid
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
     await test_engine.dispose()

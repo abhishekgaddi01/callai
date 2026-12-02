@@ -16,8 +16,8 @@ backend/
 │   ├── services/           # Business logic (AI message generation, RBAC, telephony)
 │   ├── worker/             # Background scheduler and recurring call dispatcher
 │   └── main.py             # FastAPI app initialization, middleware, routes
-├── scripts/                # Utility scripts (bootstrap_admin.py, setup_superadmin.py)
-├── tests/                  # 22 automated Pytest test suites (100% passing)
+├── scripts/                # Admin bootstrap utility (bootstrap_admin.py)
+├── tests/                  # Automated Pytest test suites (23 passing tests)
 ├── Dockerfile              # Self-contained backend Docker container image
 ├── pytest.ini              # Pytest configuration
 ├── requirements.txt        # Python dependency manifest

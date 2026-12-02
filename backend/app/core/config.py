@@ -1,7 +1,11 @@
-import os
-from typing import List
+import json
+from pathlib import Path
+from typing import Any, List
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+from pydantic import Field, field_validator
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+
 
 class Settings(BaseSettings):
     APP_NAME: str = "CallMate AI"
@@ -24,8 +28,8 @@ class Settings(BaseSettings):
         "http://127.0.0.1:8000"
     ]
     
-    # Database
-    DATABASE_URL: str = "sqlite+aiosqlite:///./callmate.db"
+    # Database (resolved inside backend/ when relative SQLite path is used)
+    DATABASE_URL: str = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'callmate.db').as_posix()}"
     
     # Super Administrator Bootstrap
     SUPERADMIN_EMAIL: str = "abhishekpatrot30@gmail.com"
@@ -44,13 +48,59 @@ class Settings(BaseSettings):
     TELEPHONY_AUTH_TOKEN: str = ""
     TELEPHONY_FROM_NUMBER: str = "+918000000000"
     TELEPHONY_WEBHOOK_SECRET: str = "development-webhook-secret-32-chars"
+
+    # Twilio Verify v2 (SMS OTP Verification)
+    TWILIO_ACCOUNT_SID: str = ""
+    TWILIO_AUTH_TOKEN: str = ""
+    TWILIO_VERIFY_SERVICE_SID: str = ""
+
+    # Email / SMTP Delivery
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "CallMate AI"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
     
-    # Storage
+    # Storage (resolved inside backend/ when relative path is used)
     STORAGE_BACKEND: str = "local"
-    STORAGE_DIR: str = "./storage/audio"
+    STORAGE_DIR: str = str((BACKEND_DIR / "storage" / "audio").as_posix())
+
+    @field_validator("BACKEND_CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: Any) -> List[str]:
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if not trimmed:
+                return []
+            if trimmed.startswith("["):
+                return json.loads(trimmed)
+            return [origin.strip() for origin in trimmed.split(",") if origin.strip()]
+        return value
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def resolve_sqlite_path(cls, value: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            return f"sqlite+aiosqlite:///{(BACKEND_DIR / 'callmate.db').as_posix()}"
+        if value.startswith("sqlite+aiosqlite:///./"):
+            rel_path = value.replace("sqlite+aiosqlite:///./", "", 1)
+            return f"sqlite+aiosqlite:///{(BACKEND_DIR / rel_path).as_posix()}"
+        return value
+
+    @field_validator("STORAGE_DIR", mode="before")
+    @classmethod
+    def resolve_storage_path(cls, value: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            return str((BACKEND_DIR / "storage" / "audio").as_posix())
+        if not Path(value).is_absolute():
+            return str((BACKEND_DIR / value).resolve().as_posix())
+        return value
     
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(BACKEND_DIR / ".env"),
         extra="ignore"
     )
 
