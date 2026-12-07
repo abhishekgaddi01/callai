@@ -1,7 +1,9 @@
+import backend.app.models
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.sessions import SessionMiddleware
 
 from fastapi.responses import JSONResponse
 import logging
@@ -55,6 +57,12 @@ app = FastAPI(
     description="CallMate AI — Production API for Personal AI Call Assistant in India",
     version="1.0.0",
     lifespan=lifespan
+)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=settings.SECRET_KEY,
+    same_site="lax",
+    https_only=settings.APP_ENV == "production"
 )
 
 @app.exception_handler(Exception)

@@ -1,8 +1,19 @@
+import hashlib
+import json
+import secrets
 import logging
 import re
+import httpx
+from backend.app.models.google_oauth_ticket import GoogleOAuthTicket
+from backend.app.models.contact import Contact
+from backend.app.schemas.contact import ContactCreate
 from datetime import datetime, timezone, timedelta
 from typing import Optional
+from urllib.parse import urlparse
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse
+from authlib.integrations.starlette_client import OAuth
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 
@@ -36,6 +47,27 @@ from backend.app.services.communication_service import CommunicationService
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+# Google OAuth configuration
+oauth = OAuth()
+
+oauth.register(
+    name="google",
+    client_id=settings.GOOGLE_CLIENT_ID,
+    client_secret=settings.GOOGLE_CLIENT_SECRET,
+    server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+    client_kwargs={
+        "scope": "openid email profile"
+    }
+)
+oauth.register(
+    name="google_contacts",
+    client_id=settings.GOOGLE_CLIENT_ID,
+    client_secret=settings.GOOGLE_CLIENT_SECRET,
+    server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+    client_kwargs={
+        "scope": "https://www.googleapis.com/auth/contacts.readonly"
+    }
+)
 
 def normalize_phone(phone: Optional[str]) -> Optional[str]:
     """Standardize Indian and international phone numbers into E.164-style format."""
@@ -549,7 +581,490 @@ async def complete_onboarding(
         "user": serialize_user(current_user)
     }
 
+
 @router.post("/logout")
 async def logout_user(current_user: User = Depends(get_current_user)):
     """Logs session termination and returns success."""
     return {"message": "Successfully logged out."}
+
+
+def _allowed_frontend_origin(request: Request) -> str:
+    """Resolve the validated frontend origin for postMessage popup handoff."""
+    default_origin = settings.FRONTEND_URL.rstrip("/")
+    allowed = {o.rstrip("/") for o in settings.BACKEND_CORS_ORIGINS} | {default_origin}
+    referer = request.headers.get("referer") or request.headers.get("origin") or ""
+    if referer:
+        parsed = urlparse(referer)
+        candidate = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+        if candidate in allowed:
+            return candidate
+    return default_origin
+
+
+def _google_popup_response(
+    payload: dict,
+    title: str,
+    status_message: str,
+    fallback_message: str,
+    target_origin: Optional[str] = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """Return an HTML page that delivers Google OAuth results to the opener window."""
+    safe_payload = json.dumps(payload).replace("<", "\\u003c")
+    frontend_origin = (target_origin or settings.FRONTEND_URL).rstrip("/")
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <title>{title}</title>
+</head>
+<body>
+    <p>{status_message}</p>
+    <script>
+        const payload = {safe_payload};
+        if (window.opener && !window.opener.closed) {{
+            window.opener.postMessage(payload, {json.dumps(frontend_origin)});
+            window.close();
+        }} else {{
+            document.body.innerText = payload.error || {json.dumps(fallback_message)};
+        }}
+    </script>
+</body>
+</html>"""
+    return HTMLResponse(content=html, status_code=status_code)
+
+
+@router.get("/google/login")
+async def google_login(request: Request):
+    """Redirect user to Google OAuth consent screen for sign-in."""
+    if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+        raise HTTPException(
+            status_code=503,
+            detail="Google login is not configured."
+        )
+
+    request.session["google_login_frontend_origin"] = _allowed_frontend_origin(request)
+    return await oauth.google.authorize_redirect(
+        request,
+        settings.GOOGLE_REDIRECT_URI
+    )
+
+
+@router.get("/google/callback")
+async def google_callback(
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    """Handle Google OAuth sign-in callback and post tokens back to the frontend popup."""
+    target_origin = request.session.pop(
+        "google_login_frontend_origin",
+        settings.FRONTEND_URL.rstrip("/")
+    )
+    try:
+        token = await oauth.google.authorize_access_token(request)
+        google_user = token.get("userinfo")
+
+        if not google_user:
+            raise HTTPException(
+                status_code=400,
+                detail="Could not retrieve Google account information."
+            )
+
+        email = google_user.get("email", "").strip().lower()
+        if not email or not google_user.get("email_verified"):
+            raise HTTPException(
+                status_code=400,
+                detail="A verified Google email address is required."
+            )
+
+        result = await db.execute(select(User).where(User.email == email))
+        user = result.scalars().first()
+
+        if user:
+            if user.status == UserStatus.SUSPENDED:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Your account has been suspended."
+                )
+            if not user.email_verified:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Verify your existing account email first."
+                )
+        else:
+            user = User(
+                email=email,
+                full_name=google_user.get("name") or email.split("@")[0],
+                hashed_password=get_password_hash(secrets.token_urlsafe(32)),
+                role=UserRole.USER,
+                status=UserStatus.ACTIVE,
+                is_verified=True,
+                email_verified=True,
+                phone_verified=False,
+                last_login_at=datetime.now(timezone.utc)
+            )
+            db.add(user)
+
+        user.last_login_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(user)
+
+        access_token = create_access_token({
+            "sub": str(user.id),
+            "role": user.role.value
+        })
+        refresh_token = create_refresh_token({
+            "sub": str(user.id)
+        })
+
+        return _google_popup_response(
+            {
+                "type": "CALLMATE_GOOGLE_LOGIN",
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "user": serialize_user(user)
+            },
+            title="CallMate AI Login",
+            status_message="Completing Google login...",
+            fallback_message="Please close this window and try Google login again.",
+            target_origin=target_origin,
+        )
+
+    except HTTPException as exc:
+        return _google_popup_response(
+            {"type": "CALLMATE_GOOGLE_LOGIN", "error": exc.detail},
+            title="CallMate AI Login",
+            status_message="Google login error.",
+            fallback_message="Please close this window and try Google login again.",
+            target_origin=target_origin,
+            status_code=exc.status_code,
+        )
+    except Exception:
+        logger.exception("Google login failed")
+        return _google_popup_response(
+            {"type": "CALLMATE_GOOGLE_LOGIN", "error": "Google login failed. Please try again."},
+            title="CallMate AI Login",
+            status_message="Google login error.",
+            fallback_message="Please close this window and try Google login again.",
+            target_origin=target_origin,
+            status_code=400,
+        )
+
+@router.post("/google/contacts/ticket")
+async def create_google_contacts_ticket(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    raw_ticket = secrets.token_urlsafe(32)
+
+    ticket_hash = hashlib.sha256(
+        raw_ticket.encode("utf-8")
+    ).hexdigest()
+
+    ticket = GoogleOAuthTicket(
+        user_id=current_user.id,
+        ticket_hash=ticket_hash,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5)
+    )
+
+    db.add(ticket)
+    await db.commit()
+
+    return {
+        "ticket": raw_ticket,
+        "expires_in": 300
+    }
+
+
+@router.get("/google/contacts/start")
+async def google_contacts_start(
+    request: Request,
+    ticket: str,
+    db: AsyncSession = Depends(get_db)
+):
+    ticket_hash = hashlib.sha256(
+        ticket.encode("utf-8")
+    ).hexdigest()
+
+    result = await db.execute(
+        select(GoogleOAuthTicket).where(
+            GoogleOAuthTicket.ticket_hash == ticket_hash,
+            GoogleOAuthTicket.used_at.is_(None)
+        )
+    )
+
+    stored_ticket = result.scalars().first()
+
+    if not stored_ticket:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or already-used Google Contacts ticket."
+        )
+
+    now = datetime.now(timezone.utc)
+    expiry = stored_ticket.expires_at
+
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+
+    if expiry <= now:
+        raise HTTPException(
+            status_code=400,
+            detail="Google Contacts ticket has expired."
+        )
+
+    request.session["google_contacts_user_id"] = stored_ticket.user_id
+    request.session["google_contacts_frontend_origin"] = _allowed_frontend_origin(request)
+
+    stored_ticket.used_at = now
+    await db.commit()
+
+    redirect_uri = str(
+        request.url_for("google_contacts_callback")
+    )
+
+    return await oauth.google_contacts.authorize_redirect(
+        request,
+        redirect_uri
+    )
+
+
+@router.get("/google/contacts/callback", name="google_contacts_callback")
+async def google_contacts_callback(
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    target_origin = request.session.pop(
+        "google_contacts_frontend_origin",
+        settings.FRONTEND_URL.rstrip("/")
+    )
+    try:
+        # Complete Google OAuth
+        token = await oauth.google_contacts.authorize_access_token(request)
+
+        access_token = token.get("access_token")
+
+        if not access_token:
+            raise HTTPException(
+                status_code=400,
+                detail="Google did not provide an access token."
+            )
+
+        # Get the user associated with this OAuth request
+        user_id = request.session.pop(
+            "google_contacts_user_id", None
+        )
+
+        if not user_id:
+            raise HTTPException(
+                status_code=400,
+                detail="User session expired. Please try again."
+            )
+
+        result = await db.execute(
+            select(User).where(User.id == user_id)
+        )
+        user = result.scalars().first()
+
+        if not user:
+            raise HTTPException(
+                status_code=404,
+                detail="User account not found."
+            )
+
+        # Fetch Google Contacts
+        google_contacts = []
+        next_page_token = None
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            while True:
+                params = {
+                    "personFields": (
+                        "names,phoneNumbers,emailAddresses,"
+                        "organizations,addresses"
+                    ),
+                    "pageSize": 1000
+                }
+
+                if next_page_token:
+                    params["pageToken"] = next_page_token
+
+                response = await client.get(
+                    "https://people.googleapis.com/v1/people/me/connections",
+                    headers={
+                        "Authorization": f"Bearer {access_token}"
+                    },
+                    params=params
+                )
+
+                if response.status_code != 200:
+                    logger.error(
+                        "Google Contacts API error: %s",
+                        response.text
+                    )
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Unable to retrieve Google Contacts."
+                    )
+
+                data = response.json()
+                google_contacts.extend(data.get("connections", []))
+
+                next_page_token = data.get("nextPageToken")
+
+                if not next_page_token:
+                    break
+
+        imported_count = 0
+        skipped_count = 0
+        imported_phones = set()
+
+        for person in google_contacts:
+            names = person.get("names", [])
+            phones = person.get("phoneNumbers", [])
+            emails = person.get("emailAddresses", [])
+            organizations = person.get("organizations", [])
+            addresses = person.get("addresses", [])
+
+            if not names or not phones:
+                skipped_count += 1
+                continue
+
+            primary_name = next(
+                (
+                    item for item in names
+                    if item.get("metadata", {}).get("primary")
+                ),
+                names[0]
+            )
+
+            first_name = primary_name.get("givenName", "")
+            last_name = primary_name.get("familyName", "")
+
+            full_name = (
+                primary_name.get("displayName")
+                or f"{first_name} {last_name}".strip()
+            )
+
+            if not full_name:
+                skipped_count += 1
+                continue
+
+            phone = next(
+                (
+                    item.get("value")
+                    for item in phones
+                    if item.get("value")
+                ),
+                None
+            )
+
+            if not phone:
+                skipped_count += 1
+                continue
+
+            email = next(
+                (
+                    item.get("value")
+                    for item in emails
+                    if item.get("value")
+                ),
+                None
+            )
+
+            company = (
+                organizations[0].get("name")
+                if organizations else None
+            )
+
+            country = (
+                addresses[0].get("country") or "India"
+                if addresses else "India"
+            )
+
+            try:
+                contact_data = ContactCreate(
+                    first_name=first_name,
+                    last_name=last_name,
+                    name=full_name,
+                    phone=phone,
+                    email=email,
+                    company=company,
+                    organization=company,
+                    country=country
+                ).model_dump()
+
+                normalized_phone = contact_data["phone"]
+
+                if normalized_phone in imported_phones:
+                    skipped_count += 1
+                    continue
+
+                existing = await db.execute(
+                    select(Contact).where(
+                        Contact.user_id == user_id,
+                        Contact.phone == normalized_phone
+                    )
+                )
+
+                if existing.scalars().first():
+                    skipped_count += 1
+                    continue
+
+                new_contact = Contact(
+                    user_id=user_id,
+                    first_name=contact_data["first_name"],
+                    last_name=contact_data["last_name"],
+                    name=contact_data["name"],
+                    phone=normalized_phone,
+                    email=contact_data["email"],
+                    company=contact_data["company"],
+                    organization=contact_data["organization"],
+                    country=contact_data["country"],
+                    country_calling_code=contact_data["country_calling_code"],
+                    relationship_type="personal",
+                    preferred_language="en"
+                )
+
+                db.add(new_contact)
+                imported_phones.add(normalized_phone)
+                imported_count += 1
+
+            except (ValueError, TypeError):
+                skipped_count += 1
+                continue
+
+        await db.commit()
+
+        return _google_popup_response(
+            {
+                "type": "CALLMATE_GOOGLE_CONTACTS_IMPORTED",
+                "imported_count": imported_count,
+                "skipped_count": skipped_count
+            },
+            title="CallMate AI - Contacts Imported",
+            status_message="Google Contacts import completed.",
+            fallback_message="Import completed. You can close this window.",
+            target_origin=target_origin,
+        )
+
+    except HTTPException as exc:
+        return _google_popup_response(
+            {"type": "CALLMATE_GOOGLE_CONTACTS_IMPORTED", "error": exc.detail},
+            title="CallMate AI - Contacts Import",
+            status_message="Google Contacts import failed.",
+            fallback_message="Import failed. Please close this window and try again.",
+            target_origin=target_origin,
+            status_code=exc.status_code,
+        )
+
+    except Exception:
+        await db.rollback()
+        logger.exception("Google Contacts import failed")
+        return _google_popup_response(
+            {"type": "CALLMATE_GOOGLE_CONTACTS_IMPORTED", "error": "Google Contacts import failed. Please try again."},
+            title="CallMate AI - Contacts Import",
+            status_message="Google Contacts import failed.",
+            fallback_message="Import failed. Please close this window and try again.",
+            target_origin=target_origin,
+            status_code=400,
+        )

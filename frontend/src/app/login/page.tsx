@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -27,6 +27,63 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const handleGoogleLogin = () => {
+    const apiBase = (
+      process.env.NEXT_PUBLIC_API_URL ||
+      "http://127.0.0.1:8000/api/v1"
+    ).replace(/\/+$/, "");
+
+    const popup = window.open(
+      `${apiBase}/auth/google/login`,
+      "GoogleLogin",
+      "width=500,height=600"
+    );
+
+    if (!popup) {
+      setErrorMessage("Please allow popups for Google Login.");
+    }
+  };
+
+  useEffect(() => {
+    const apiBase = (
+      process.env.NEXT_PUBLIC_API_URL ||
+      "http://127.0.0.1:8000/api/v1"
+    ).replace(/\/+$/, "");
+
+    const backendOrigin = new URL(apiBase).origin;
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== backendOrigin) return;
+
+      const data = event.data;
+
+      if (data?.type !== "CALLMATE_GOOGLE_LOGIN") return;
+
+      if (data.error) {
+        setErrorMessage(data.error);
+        return;
+      }
+
+      if (!data.access_token || !data.user) {
+        setErrorMessage("Google login failed. Please try again.");
+        return;
+      }
+
+      login(data.access_token, data.user);
+
+      if (!data.user.onboarding_completed) {
+        router.push("/onboarding");
+      } else {
+        router.push("/dashboard");
+      }
+    };
+
+    window.addEventListener("message", handleMessage);
+
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
+  }, [login, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,6 +137,20 @@ export default function LoginPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-700 dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+          >
+            <span className="text-lg font-bold text-blue-600">G</span>
+            Continue with Google
+          </button>
+
+          <div className="flex items-center gap-3 my-4">
+            <div className="flex-1 border-t border-slate-200 dark:border-slate-700" />
+            <span className="text-xs text-slate-400">OR LOGIN WITH EMAIL</span>
+            <div className="flex-1 border-t border-slate-200 dark:border-slate-700" />
+          </div>
           <div>
             <label
               htmlFor="identifier"

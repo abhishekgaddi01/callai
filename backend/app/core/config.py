@@ -8,6 +8,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
+    # Google OAuth
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = "http://127.0.0.1:8000/api/v1/auth/google/callback"
     APP_NAME: str = "CallMate AI"
     APP_ENV: str = "development"
     APP_DEBUG: bool = True
@@ -32,9 +36,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'callmate.db').as_posix()}"
     
     # Super Administrator Bootstrap
-    SUPERADMIN_EMAIL: str = "abhishekpatrot30@gmail.com"
+    SUPERADMIN_EMAIL: str = "abhishekgaddi@gmail.com"
     SUPERADMIN_PASSWORD: str = "Abhi@1234"
-    SUPERADMIN_NAME: str = "Abhishek Patrot"
+    SUPERADMIN_NAME: str = "abhishek gaddi"
     
     # AI Provider
     OPENAI_API_KEY: str = ""

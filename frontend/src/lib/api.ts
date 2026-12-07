@@ -42,20 +42,20 @@ function notifyUnauthorized(): void {
 async function request<T>(endpoint: string, options: RequestInit = {}, retries: number = 1): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
-  
+
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  
+
   if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
 
   const url = endpoint.startsWith("http") ? endpoint : `${API_BASE}${endpoint}`;
-  
+
   try {
     const res = await fetch(url, { ...options, headers });
-    
+
     // If backend is restarting or transient 500/502/503/504, attempt one retry after 600ms
     if (!res.ok && res.status >= 500 && retries > 0) {
       await new Promise((resolve) => setTimeout(resolve, 600));
@@ -65,9 +65,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}, retries: 
     if (res.status === 204) {
       return {} as T;
     }
-    
+
     const data = await res.json().catch(() => ({}));
-    
+
     if (!res.ok) {
       if (res.status === 401 && typeof window !== "undefined" && !endpoint.includes("/auth/")) {
         notifyUnauthorized();
@@ -90,7 +90,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}, retries: 
       }
       throw new ApiError(res.status, message, data);
     }
-    
+
     return data as T;
   } catch (err: any) {
     if (err instanceof ApiError) throw err;
@@ -123,6 +123,11 @@ export const api = {
   completeOnboarding: (data: { preferred_language: string; preferred_voice: string }) =>
     request<any>("/auth/onboarding", { method: "POST", body: JSON.stringify(data) }),
   logout: () => request<any>("/auth/logout", { method: "POST" }),
+  createGoogleContactsTicket: () =>
+    request<{ ticket: string; expires_in: number }>(
+      "/auth/google/contacts/ticket",
+      { method: "POST" }
+    ),
 
   // Profile
   getProfile: () => request<any>("/profile/me"),

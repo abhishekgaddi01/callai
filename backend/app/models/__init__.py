@@ -1,3 +1,4 @@
+from backend.app.models.google_oauth_ticket import GoogleOAuthTicket
 from backend.app.models.user import User, UserRole, UserStatus
 from backend.app.models.contact import Contact
 from backend.app.models.message import Message
@@ -29,5 +30,6 @@ __all__ = [
     "Permission",
     "RolePermission",
     "ProviderWebhookEvent",
-    "CallAttempt"
+    "CallAttempt",
+    "GoogleOAuthTicket"
 ]

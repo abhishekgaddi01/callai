@@ -91,6 +91,7 @@ export default function ContactsPage() {
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<ContactFormData | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isGoogleImporting, setIsGoogleImporting] = useState(false);
   const [viewingContact, setViewingContact] = useState<ContactItem | null>(null);
   const [deletingContact, setDeletingContact] = useState<ContactItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -213,15 +214,106 @@ export default function ContactsPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleImportComplete = (importedCount: number, skippedCount: number) => {
+  const handleImportComplete = useCallback((importedCount: number, skippedCount: number) => {
     setStatusNotification({
       type: "success",
-      text: `Successfully imported ${importedCount} contact${
-        importedCount === 1 ? "" : "s"
-      }.${skippedCount > 0 ? ` (${skippedCount} duplicates skipped)` : ""}`,
+      text: `Successfully imported ${importedCount} contact${importedCount === 1 ? "" : "s"
+        }.${skippedCount > 0 ? ` (${skippedCount} duplicates skipped)` : ""}`,
     });
     loadContacts();
     setTimeout(() => setStatusNotification(null), 6000);
+  }, [loadContacts]);
+
+  useEffect(() => {
+    const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL;
+    const apiBase =
+      configuredApiUrl?.startsWith("http")
+        ? configuredApiUrl.replace(/\/+$/, "")
+        : "http://127.0.0.1:8000/api/v1";
+    const backendOrigin = new URL(apiBase).origin;
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== backendOrigin) return;
+      const data = event.data;
+      if (data?.type !== "CALLMATE_GOOGLE_CONTACTS_IMPORTED") return;
+
+      setIsGoogleImporting(false);
+
+      if (data.error) {
+        setStatusNotification({
+          type: "error",
+          text: data.error,
+        });
+        return;
+      }
+
+      handleImportComplete(
+        Number(data.imported_count || 0),
+        Number(data.skipped_count || 0)
+      );
+    };
+
+    window.addEventListener("message", handleMessage);
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
+  }, [handleImportComplete]);
+
+  const handleGoogleContactsImport = async () => {
+    if (isGoogleImporting) return;
+
+    // Open popup immediately to avoid browser popup blocking.
+    const popup = window.open(
+      "",
+      "GoogleContactsImport",
+      "width=600,height=700"
+    );
+
+    if (!popup) {
+      setStatusNotification({
+        type: "error",
+        text: "Please allow popups for CallMate AI and try again.",
+      });
+      return;
+    }
+
+    setIsGoogleImporting(true);
+
+    const closeWatcher = window.setInterval(() => {
+      if (popup.closed) {
+        window.clearInterval(closeWatcher);
+        setIsGoogleImporting(false);
+      }
+    }, 500);
+
+    try {
+      const result = await api.createGoogleContactsTicket();
+
+      const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL;
+
+      const apiBase =
+        configuredApiUrl?.startsWith("http")
+          ? configuredApiUrl.replace(/\/+$/, "")
+          : "http://127.0.0.1:8000/api/v1";
+
+      const startUrl = new URL(
+        `${apiBase}/auth/google/contacts/start`
+      );
+
+      startUrl.searchParams.set("ticket", result.ticket);
+
+      popup.location.href = startUrl.toString();
+    } catch (error: any) {
+      window.clearInterval(closeWatcher);
+      popup.close();
+
+      setStatusNotification({
+        type: "error",
+        text: error.message || "Unable to start Google Contacts import.",
+      });
+
+      setIsGoogleImporting(false);
+    }
   };
 
   // Pagination calculation
@@ -270,6 +362,14 @@ export default function ContactsPage() {
             <Upload className="w-3.5 h-3.5 text-brand-500" />
             <span>Import Contacts</span>
           </button>
+          <button
+            onClick={handleGoogleContactsImport}
+            disabled={isGoogleImporting}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-50"
+          >
+            <Users className="w-4 h-4" />
+            {isGoogleImporting ? "Connecting..." : "Import Google Contacts"}
+          </button>
 
           <button
             onClick={openAddModal}
@@ -284,11 +384,10 @@ export default function ContactsPage() {
       {/* Status Notification Banner */}
       {statusNotification && (
         <div
-          className={`p-3.5 rounded-2xl text-xs flex items-center justify-between gap-2.5 transition-all ${
-            statusNotification.type === "success"
-              ? "bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
-              : "bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300"
-          }`}
+          className={`p-3.5 rounded-2xl text-xs flex items-center justify-between gap-2.5 transition-all ${statusNotification.type === "success"
+            ? "bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
+            : "bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300"
+            }`}
         >
           <div className="flex items-center gap-2">
             {statusNotification.type === "success" ? (
@@ -369,11 +468,10 @@ export default function ContactsPage() {
             <button
               type="button"
               onClick={() => setViewMode("grid")}
-              className={`p-1.5 rounded-lg transition-colors ${
-                viewMode === "grid"
-                  ? "bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-300 font-bold"
-                  : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              }`}
+              className={`p-1.5 rounded-lg transition-colors ${viewMode === "grid"
+                ? "bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-300 font-bold"
+                : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                }`}
               title="Grid Cards View"
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -381,11 +479,10 @@ export default function ContactsPage() {
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`p-1.5 rounded-lg transition-colors ${
-                viewMode === "table"
-                  ? "bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-300 font-bold"
-                  : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              }`}
+              className={`p-1.5 rounded-lg transition-colors ${viewMode === "table"
+                ? "bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-300 font-bold"
+                : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                }`}
               title="Table View"
             >
               <TableIcon className="w-3.5 h-3.5" />
