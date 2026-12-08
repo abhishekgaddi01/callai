@@ -61,12 +61,35 @@ class VoiceSummary(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class DashboardNotificationItem(BaseModel):
+    id: str
+    category: str  # 'CALL' | 'SCHEDULE' | 'DELIVERY' | 'ASSISTANT'
+    severity: str  # 'info' | 'success' | 'warning' | 'error'
+    title: str
+    message: str
+    timestamp: datetime
+    href: str = "/dashboard"
+
+    model_config = ConfigDict(from_attributes=True)
+
+class RecentConversationSummary(BaseModel):
+    id: int
+    title: str
+    language: str
+    message_count: int = 0
+    last_message_preview: Optional[str] = None
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
 class DashboardOverviewResponse(BaseModel):
     statistics: DashboardStatistics
     upcoming_calls: List[UpcomingCallItem]
     recent_activity: List[RecentActivityItem]
     recent_contacts: List[RecentContactItem]
     voice_summary: VoiceSummary
+    notifications: List[DashboardNotificationItem] = []
+    recent_conversations: List[RecentConversationSummary] = []
 
     model_config = ConfigDict(from_attributes=True)
 

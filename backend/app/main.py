@@ -23,6 +23,9 @@ from backend.app.api.v1.admin import router as admin_router
 from backend.app.api.v1.analytics import router as analytics_router
 from backend.app.api.v1.webhooks import router as webhooks_router
 from backend.app.api.v1.dashboard import router as dashboard_router
+from backend.app.api.v1.assistant import router as assistant_router
+from backend.app.api.v1.memories import router as memories_router
+from backend.app.api.v1.communications import router as communications_router
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +106,9 @@ app.include_router(calls_router, prefix="/api/calls", include_in_schema=False)
 app.include_router(admin_router, prefix=f"{api_v1}/admin", tags=["Administration"])
 app.include_router(analytics_router, prefix=f"{api_v1}/analytics", tags=["Analytics & Reports"])
 app.include_router(webhooks_router, prefix=f"{api_v1}/webhooks", tags=["Webhooks"])
+app.include_router(assistant_router, prefix=f"{api_v1}/assistant", tags=["AI Assistant"])
+app.include_router(memories_router, prefix=f"{api_v1}/memories", tags=["Personal AI Memory"])
+app.include_router(communications_router, prefix=f"{api_v1}/communications", tags=["SMS & Email Deliveries"])
 
 @app.get("/health", tags=["System Health"])
 @app.get(f"{api_v1}/health", tags=["System Health"])

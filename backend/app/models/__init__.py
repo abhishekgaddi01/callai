@@ -10,6 +10,9 @@ from backend.app.models.consent import ConsentRecord
 from backend.app.models.verification import VerificationCode, VerificationType
 from backend.app.models.role import Role, Permission, RolePermission
 from backend.app.models.telephony import ProviderWebhookEvent, CallAttempt
+from backend.app.models.assistant import AssistantConversation, AssistantMessage
+from backend.app.models.memory import UserMemory
+from backend.app.models.communication_delivery import CommunicationDelivery
 
 __all__ = [
     "User",
@@ -31,5 +34,9 @@ __all__ = [
     "RolePermission",
     "ProviderWebhookEvent",
     "CallAttempt",
-    "GoogleOAuthTicket"
+    "GoogleOAuthTicket",
+    "AssistantConversation",
+    "AssistantMessage",
+    "UserMemory",
+    "CommunicationDelivery"
 ]

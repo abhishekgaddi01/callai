@@ -52,3 +52,6 @@ class User(Base):
     schedules = relationship("CallSchedule", back_populates="user", cascade="all, delete-orphan")
     call_logs = relationship("CallLog", back_populates="user", cascade="all, delete-orphan")
     verification_codes = relationship("VerificationCode", back_populates="user", cascade="all, delete-orphan")
+    assistant_conversations = relationship("AssistantConversation", back_populates="user", cascade="all, delete-orphan")
+    memories = relationship("UserMemory", back_populates="user", cascade="all, delete-orphan")
+    communication_deliveries = relationship("CommunicationDelivery", back_populates="user", cascade="all, delete-orphan")

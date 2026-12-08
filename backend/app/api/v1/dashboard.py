@@ -12,13 +12,17 @@ from backend.app.models.contact import Contact
 from backend.app.models.message import Message
 from backend.app.models.audio import AudioAsset
 from backend.app.models.call import CallSchedule, CallLog, CallStatus
+from backend.app.models.assistant import AssistantConversation, AssistantMessage
+from backend.app.models.communication_delivery import CommunicationDelivery
 from backend.app.schemas.dashboard import (
     DashboardOverviewResponse,
     DashboardStatistics,
     UpcomingCallItem,
     RecentActivityItem,
     RecentContactItem,
-    VoiceSummary
+    VoiceSummary,
+    DashboardNotificationItem,
+    RecentConversationSummary
 )
 
 router = APIRouter()
@@ -292,6 +296,125 @@ async def fetch_voice_summary(db: AsyncSession, current_user: User) -> VoiceSumm
         available_voices_count=5
     )
 
+async def fetch_recent_conversations(
+    db: AsyncSession, user_id: int, limit: int = 5
+) -> List[RecentConversationSummary]:
+    conv_res = await db.execute(
+        select(AssistantConversation)
+        .where(AssistantConversation.user_id == user_id)
+        .order_by(AssistantConversation.updated_at.desc())
+        .limit(limit)
+    )
+    items: List[RecentConversationSummary] = []
+    for conv in conv_res.scalars().all():
+        cnt_res = await db.execute(
+            select(func.count(AssistantMessage.id)).where(AssistantMessage.conversation_id == conv.id)
+        )
+        last_res = await db.execute(
+            select(AssistantMessage)
+            .where(AssistantMessage.conversation_id == conv.id)
+            .order_by(AssistantMessage.created_at.desc())
+            .limit(1)
+        )
+        last_msg = last_res.scalars().first()
+        preview = None
+        if last_msg and last_msg.content:
+            preview = (last_msg.content[:85] + "...") if len(last_msg.content) > 85 else last_msg.content
+        items.append(
+            RecentConversationSummary(
+                id=conv.id,
+                title=conv.title,
+                language=conv.language,
+                message_count=cnt_res.scalar() or 0,
+                last_message_preview=preview,
+                updated_at=conv.updated_at,
+            )
+        )
+    return items
+
+
+async def fetch_notifications(
+    db: AsyncSession, user_id: int, limit: int = 10
+) -> List[DashboardNotificationItem]:
+    notes: List[DashboardNotificationItem] = []
+
+    # Upcoming call alerts
+    sched_res = await db.execute(
+        select(CallSchedule)
+        .options(selectinload(CallSchedule.contact))
+        .where(
+            CallSchedule.user_id == user_id,
+            CallSchedule.status.in_([CallStatus.SCHEDULED, CallStatus.QUEUED]),
+        )
+        .order_by(CallSchedule.scheduled_time.asc())
+        .limit(4)
+    )
+    for s in sched_res.scalars().all():
+        contact_name = s.contact.name if s.contact else "Contact"
+        notes.append(
+            DashboardNotificationItem(
+                id=f"sched-{s.id}",
+                category="SCHEDULE",
+                severity="info",
+                title=f"Upcoming call to {contact_name}",
+                message=f"Scheduled for {s.scheduled_time.strftime('%b %d, %I:%M %p')} ({s.language.upper()})",
+                timestamp=s.scheduled_time,
+                href="/schedules",
+            )
+        )
+
+    # Recent completed/failed call alerts
+    log_res = await db.execute(
+        select(CallLog)
+        .options(selectinload(CallLog.contact))
+        .where(CallLog.user_id == user_id)
+        .order_by(CallLog.created_at.desc())
+        .limit(4)
+    )
+    for log in log_res.scalars().all():
+        recipient = log.contact.name if log.contact else mask_phone_number(log.recipient_phone)
+        is_failed = log.status == CallStatus.FAILED
+        notes.append(
+            DashboardNotificationItem(
+                id=f"call-{log.id}",
+                category="CALL",
+                severity="error" if is_failed else "success",
+                title=f"Call {'failed' if is_failed else 'completed'}: {recipient}",
+                message=(
+                    log.failure_reason or "Call attempt failed"
+                    if is_failed
+                    else f"Completed ({int(log.duration_seconds)}s)"
+                ),
+                timestamp=log.created_at,
+                href="/history",
+            )
+        )
+
+    # Recent SMS / Email delivery notifications
+    deliv_res = await db.execute(
+        select(CommunicationDelivery)
+        .where(CommunicationDelivery.user_id == user_id)
+        .order_by(CommunicationDelivery.created_at.desc())
+        .limit(4)
+    )
+    for d in deliv_res.scalars().all():
+        sev = "error" if d.status == "FAILED" else ("success" if d.status == "SENT" else "info")
+        notes.append(
+            DashboardNotificationItem(
+                id=f"deliv-{d.id}",
+                category="DELIVERY",
+                severity=sev,
+                title=f"{d.channel} {d.status.replace('_', ' ')}",
+                message=f"To {d.recipient} via {d.provider}",
+                timestamp=d.created_at,
+                href="/composer",
+            )
+        )
+
+    notes.sort(key=lambda x: x.timestamp, reverse=True)
+    return notes[:limit]
+
+
 @router.get("/overview", response_model=DashboardOverviewResponse)
 async def get_dashboard_overview(
     current_user: User = Depends(get_current_user),
@@ -306,14 +429,28 @@ async def get_dashboard_overview(
     activity = await fetch_recent_activity(db, current_user.id, limit=10)
     contacts = await fetch_recent_contacts(db, current_user.id, limit=5)
     voice = await fetch_voice_summary(db, current_user)
+    notifications = await fetch_notifications(db, current_user.id, limit=8)
+    conversations = await fetch_recent_conversations(db, current_user.id, limit=5)
 
     return DashboardOverviewResponse(
         statistics=stats,
         upcoming_calls=upcoming,
         recent_activity=activity,
         recent_contacts=contacts,
-        voice_summary=voice
+        voice_summary=voice,
+        notifications=notifications,
+        recent_conversations=conversations,
     )
+
+
+@router.get("/notifications", response_model=List[DashboardNotificationItem])
+async def get_dashboard_notifications(
+    limit: int = Query(12, ge=1, le=50),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns genuine notifications derived from user's calls, schedules, and deliveries."""
+    return await fetch_notifications(db, current_user.id, limit=limit)
 
 @router.get("/statistics", response_model=DashboardStatistics)
 async def get_dashboard_statistics(
