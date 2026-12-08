@@ -55,3 +55,5 @@ class User(Base):
     assistant_conversations = relationship("AssistantConversation", back_populates="user", cascade="all, delete-orphan")
     memories = relationship("UserMemory", back_populates="user", cascade="all, delete-orphan")
     communication_deliveries = relationship("CommunicationDelivery", back_populates="user", cascade="all, delete-orphan")
+    pending_actions = relationship("PendingAction", back_populates="user", cascade="all, delete-orphan")
+    automation_rules = relationship("AutomationRule", back_populates="user", cascade="all, delete-orphan")

@@ -13,6 +13,17 @@ class SuggestedMemoryCandidate(BaseModel):
     language: AssistantLanguage = "en"
 
 
+class PendingActionSummary(BaseModel):
+    id: int
+    action_type: str
+    status: str
+    title: str
+    description: Optional[str] = None
+    requires_confirmation: bool = True
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class AssistantActionLink(BaseModel):
     label: str
     href: str
@@ -64,3 +75,7 @@ class AssistantChatResponse(BaseModel):
     response_status: str = "completed"
     suggested_memory: Optional[SuggestedMemoryCandidate] = None
     suggested_actions: List[AssistantActionLink] = Field(default_factory=list)
+    detected_intent: Optional[str] = None
+    detected_language: Optional[str] = None
+    provider_used: Optional[str] = None
+    pending_action: Optional[PendingActionSummary] = None

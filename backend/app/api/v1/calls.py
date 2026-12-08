@@ -25,6 +25,8 @@ from backend.app.schemas.call import (
     LiveCallComplete,
     CallRescheduleRequest
 )
+from pydantic import BaseModel, Field
+from backend.app.core.rate_limit import rate_limit_dependency
 from backend.app.services.telephony_service import TelephonyService
 from backend.app.services.audit_service import AuditService
 from backend.app.services.ai_service import AIService
@@ -505,3 +507,116 @@ async def complete_live_call(
         .where(CallLog.id == call_log.id)
     )
     return res.scalars().first()
+
+
+class OutboundCallRequest(BaseModel):
+    contact_id: Optional[int] = None
+    phone_number: Optional[str] = Field(default=None, max_length=32)
+    message_id: Optional[int] = None
+    custom_message: Optional[str] = Field(default=None, max_length=1000)
+    language: str = "en-IN"
+    voice_identifier: str = "alloy"
+    confirmed: bool = Field(..., description="Must be true before placing any outbound call.")
+
+
+@router.post("/outbound")
+async def initiate_confirmed_outbound_call(
+    payload: OutboundCallRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(rate_limit_dependency("outbound_call", max_requests=15, window_seconds=60)),
+):
+    """Place a user-confirmed immediate outbound call after ConsentRecord verification."""
+    if not payload.confirmed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Explicit confirmation (confirmed=true) is required to place an outbound call.",
+        )
+
+    # Check outbound call consent status
+    consent_res = await db.execute(
+        select(ConsentRecord)
+        .where(
+            ConsentRecord.user_id == current_user.id,
+            ConsentRecord.consent_type == "OUTBOUND_CALL",
+        )
+        .order_by(ConsentRecord.id.desc())
+        .limit(1)
+    )
+    consent = consent_res.scalars().first()
+    if consent and consent.status == "REVOKED":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Outbound calling consent has been revoked for this workspace.",
+        )
+
+    contact = None
+    if payload.contact_id is not None:
+        c_res = await db.execute(
+            select(Contact).where(Contact.id == payload.contact_id, Contact.user_id == current_user.id)
+        )
+        contact = c_res.scalars().first()
+        if not contact:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found.")
+
+    to_phone = (payload.phone_number or (contact.phone if contact else "") or "").strip()
+    if not to_phone:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target phone number is required.")
+
+    msg_obj = None
+    if payload.message_id is not None:
+        m_res = await db.execute(
+            select(Message).where(Message.id == payload.message_id, Message.user_id == current_user.id)
+        )
+        msg_obj = m_res.scalars().first()
+        if not msg_obj:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message script not found.")
+
+    spoken_text = (payload.custom_message or (msg_obj.content if msg_obj else "") or "Hello from CallMate AI.").strip()
+    result = await TelephonyService.initiate_call(
+        to_phone=to_phone,
+        message_text=spoken_text,
+        voice_id=payload.voice_identifier,
+        language=payload.language,
+    )
+
+    now = datetime.now(timezone.utc)
+    call_log = CallLog(
+        user_id=current_user.id,
+        contact_id=contact.id if contact else None,
+        message_id=msg_obj.id if msg_obj else None,
+        recipient_phone=to_phone,
+        telephony_provider=result.get("provider", "mock"),
+        telephony_call_sid=result.get("call_sid"),
+        status=CallStatus.QUEUED if result.get("success") else CallStatus.FAILED,
+        failure_reason=result.get("error") if not result.get("success") else None,
+        transcript=spoken_text if result.get("success") else None,
+        started_at=now,
+    )
+    db.add(call_log)
+    await db.commit()
+    await db.refresh(call_log)
+
+    await AuditService.log_action(
+        db=db,
+        action="OUTBOUND_CALL_INITIATED" if result.get("success") else "OUTBOUND_CALL_FAILED",
+        actor_id=current_user.id,
+        actor_email=current_user.email,
+        target_type="CALL_LOG",
+        target_id=call_log.id,
+        details=f"Outbound call to {to_phone} via {call_log.telephony_provider}: {call_log.status.value}",
+    )
+
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=result.get("error") or "Telephony provider failed to initiate call.",
+        )
+
+    return {
+        "call_log_id": call_log.id,
+        "call_sid": call_log.telephony_call_sid,
+        "provider": call_log.telephony_provider,
+        "status": call_log.status.value,
+        "recipient_phone": to_phone,
+    }

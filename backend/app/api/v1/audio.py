@@ -1,16 +1,23 @@
+import json
 import os
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from backend.app.api.deps import get_current_user
 from backend.app.core.database import get_db
-from backend.app.models.user import User
+from backend.app.core.rate_limit import rate_limit_dependency
+from backend.app.models.assistant import AssistantConversation, AssistantMessage
 from backend.app.models.audio import AudioAsset
+from backend.app.models.pending_action import PendingAction
+from backend.app.models.user import User
 from backend.app.schemas.audio import AudioAssetResponse, VoiceOptionResponse
+from backend.app.services.assistant_service import AssistantService
 from backend.app.services.storage_service import StorageService
+from backend.app.services.voice_service import VoiceProviderError, VoiceService
 
 router = APIRouter()
 
@@ -148,3 +155,223 @@ async def delete_audio_asset(
     await db.delete(asset)
     await db.commit()
     return None
+
+
+class SynthesizeSpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4096)
+    language: str = "en"
+    voice: Optional[str] = None
+    speed: float = Field(default=1.0, ge=0.25, le=4.0)
+    title: Optional[str] = Field(default="Synthesized Speech", max_length=255)
+
+
+@router.post("/transcribe")
+async def transcribe_speech(
+    file: UploadFile = File(...),
+    language: Optional[str] = Form(None),
+    current_user: User = Depends(get_current_user),
+    _: None = Depends(rate_limit_dependency("voice_transcribe", max_requests=20, window_seconds=60)),
+):
+    """Transcribe spoken audio (English, Hindi, or Kannada) via configured STT provider."""
+    raw = await file.read()
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Audio exceeds 25MB limit.")
+    try:
+        return await VoiceService.transcribe_audio(
+            file_bytes=raw,
+            filename=file.filename or "audio.webm",
+            content_type=file.content_type,
+            language=language,
+        )
+    except VoiceProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.detail})
+
+
+@router.post("/synthesize")
+async def synthesize_speech(
+    payload: SynthesizeSpeechRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(rate_limit_dependency("voice_synthesize", max_requests=20, window_seconds=60)),
+):
+    """Synthesize spoken MP3 audio and register an AudioAsset owned by the caller."""
+    try:
+        audio_bytes, meta = await VoiceService.synthesize_speech(
+            text=payload.text,
+            language=payload.language,
+            voice=payload.voice or current_user.preferred_voice,
+            speed=payload.speed,
+        )
+    except VoiceProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.detail})
+
+    asset = AudioAsset(
+        user_id=current_user.id,
+        title=payload.title or f"TTS ({meta['language']})",
+        file_path=meta["file_path"],
+        file_size_bytes=len(audio_bytes),
+        duration_seconds=round(max(len(payload.text) / 14.0, 0.5), 1),
+        mime_type=meta["mime_type"],
+        is_synthetic_ai=True,
+        is_user_recording=False,
+    )
+    db.add(asset)
+    await db.commit()
+    await db.refresh(asset)
+
+    return {
+        "asset_id": asset.id,
+        "stream_url": f"/api/v1/audio/{asset.id}/file",
+        "voice_used": meta["voice_used"],
+        "language": meta["language"],
+        "provider": meta["provider"],
+        "file_size_bytes": asset.file_size_bytes,
+    }
+
+
+@router.post("/voice-command")
+async def process_voice_command(
+    file: UploadFile = File(...),
+    language: str = Form("en"),
+    conversation_id: Optional[int] = Form(None),
+    synthesize_reply: bool = Form(False),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(rate_limit_dependency("voice_command", max_requests=20, window_seconds=60)),
+):
+    """Transcribe speech, route through AssistantService, and stage PendingAction if needed."""
+    raw = await file.read()
+    try:
+        stt = await VoiceService.transcribe_audio(
+            file_bytes=raw,
+            filename=file.filename or "command.webm",
+            content_type=file.content_type,
+            language=language,
+        )
+    except VoiceProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.detail})
+
+    transcript_text = stt["text"]
+    if not transcript_text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No speech detected in audio.")
+
+    conv = None
+    if conversation_id is not None:
+        conv_res = await db.execute(
+            select(AssistantConversation).where(
+                AssistantConversation.id == conversation_id,
+                AssistantConversation.user_id == current_user.id,
+            )
+        )
+        conv = conv_res.scalars().first()
+        if not conv:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    else:
+        conv = AssistantConversation(
+            user_id=current_user.id,
+            title=transcript_text[:48] + ("..." if len(transcript_text) > 48 else ""),
+            language=stt.get("language") or language,
+        )
+        db.add(conv)
+        await db.commit()
+        await db.refresh(conv)
+
+    hist_res = await db.execute(
+        select(AssistantMessage)
+        .where(
+            AssistantMessage.conversation_id == conv.id,
+            AssistantMessage.user_id == current_user.id,
+        )
+        .order_by(AssistantMessage.created_at.asc())
+    )
+    history = hist_res.scalars().all()
+
+    user_msg = AssistantMessage(
+        conversation_id=conv.id,
+        user_id=current_user.id,
+        role="user",
+        content=transcript_text,
+        language=stt.get("language") or language,
+        voice_used="whisper-1",
+        response_status="completed",
+    )
+    db.add(user_msg)
+
+    ai_result = await AssistantService.generate_reply(
+        db=db,
+        current_user=current_user,
+        history=history,
+        user_message=transcript_text,
+        language=stt.get("language") or language,
+    )
+
+    pending_obj = None
+    pending_spec = ai_result.get("pending_action_spec")
+    if pending_spec:
+        pending_obj = PendingAction(
+            user_id=current_user.id,
+            conversation_id=conv.id,
+            action_type=pending_spec["action_type"],
+            status="PENDING_CONFIRMATION",
+            title=pending_spec["title"],
+            description=pending_spec.get("description"),
+            payload_json=json.dumps(pending_spec.get("payload") or {}),
+        )
+        db.add(pending_obj)
+
+    assistant_msg = AssistantMessage(
+        conversation_id=conv.id,
+        user_id=current_user.id,
+        role="assistant",
+        content=ai_result["reply"],
+        language=ai_result.get("detected_language") or language,
+        voice_used=current_user.preferred_voice or "alloy",
+        response_status="completed",
+    )
+    db.add(assistant_msg)
+    await db.commit()
+    if pending_obj is not None:
+        await db.refresh(pending_obj)
+
+    tts_asset_info = None
+    if synthesize_reply:
+        try:
+            tts_bytes, tts_meta = await VoiceService.synthesize_speech(
+                text=ai_result["reply"],
+                language=ai_result.get("detected_language") or language,
+                voice=current_user.preferred_voice,
+            )
+            tts_asset = AudioAsset(
+                user_id=current_user.id,
+                title="Assistant Voice Reply",
+                file_path=tts_meta["file_path"],
+                file_size_bytes=len(tts_bytes),
+                duration_seconds=round(max(len(ai_result["reply"]) / 14.0, 0.5), 1),
+                mime_type=tts_meta["mime_type"],
+                is_synthetic_ai=True,
+                is_user_recording=False,
+            )
+            db.add(tts_asset)
+            await db.commit()
+            await db.refresh(tts_asset)
+            tts_asset_info = {"asset_id": tts_asset.id, "stream_url": f"/api/v1/audio/{tts_asset.id}/file"}
+        except VoiceProviderError as exc:
+            tts_asset_info = {"error_code": exc.code, "error": exc.detail}
+
+    return {
+        "conversation_id": conv.id,
+        "transcript": stt,
+        "reply": ai_result["reply"],
+        "detected_intent": ai_result.get("detected_intent"),
+        "pending_action": (
+            {
+                "id": pending_obj.id,
+                "action_type": pending_obj.action_type,
+                "status": pending_obj.status,
+                "title": pending_obj.title,
+            }
+            if pending_obj
+            else None
+        ),
+        "tts": tts_asset_info,
+    }

@@ -20,6 +20,9 @@ class CommunicationDelivery(Base):
     provider = Column(String(64), nullable=False, default="local_log")
     provider_message_id = Column(String(128), nullable=True)
     error_detail = Column(Text, nullable=True)
+    idempotency_key = Column(String(128), nullable=True, index=True)
+    retry_count = Column(Integer, nullable=False, default=0)
+    max_retries = Column(Integer, nullable=False, default=3)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(
         DateTime(timezone=True),

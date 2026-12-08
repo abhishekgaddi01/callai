@@ -43,8 +43,13 @@ class Settings(BaseSettings):
     # AI Provider
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
+    OPENAI_BASE_URL: str = "https://api.openai.com/v1"
+    OPENAI_ORG_ID: str = ""
+    OPENAI_PROJECT_ID: str = ""
     GEMINI_API_KEY: str = ""
     DEFAULT_TTS_VOICE: str = "alloy"
+    PUBLIC_BASE_URL: str = "http://127.0.0.1:8000"
+    REDIS_URL: str = "redis://localhost:6379/0"
     
     # Telephony Provider
     TELEPHONY_PROVIDER: str = "mock"
@@ -71,6 +76,13 @@ class Settings(BaseSettings):
     # Storage (resolved inside backend/ when relative path is used)
     STORAGE_BACKEND: str = "local"
     STORAGE_DIR: str = str((BACKEND_DIR / "storage" / "audio").as_posix())
+
+    @field_validator("OPENAI_API_KEY", "GEMINI_API_KEY", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID", mode="before")
+    @classmethod
+    def sanitize_api_keys(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            return ""
+        return value.strip().strip('"').strip("'")
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod

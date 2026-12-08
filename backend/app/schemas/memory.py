@@ -56,3 +56,4 @@ class MemoryOverviewResponse(BaseModel):
     memories: List[MemoryResponse]
     preferences: UserPreferencesSummary
     privacy_policy_note: str
+    consent_status: str = "GRANTED"

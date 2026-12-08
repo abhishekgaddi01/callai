@@ -111,6 +111,16 @@ async def init_db() -> None:
                         await conn.execute(text("ALTER TABLE call_logs ADD COLUMN started_at TIMESTAMP"))
                     if "ended_at" not in cl_cols:
                         await conn.execute(text("ALTER TABLE call_logs ADD COLUMN ended_at TIMESTAMP"))
+
+                res_cd = await conn.execute(text("PRAGMA table_info(communication_deliveries)"))
+                cd_cols = [row[1] for row in res_cd.fetchall()]
+                if cd_cols:
+                    if "idempotency_key" not in cd_cols:
+                        await conn.execute(text("ALTER TABLE communication_deliveries ADD COLUMN idempotency_key VARCHAR(128)"))
+                    if "retry_count" not in cd_cols:
+                        await conn.execute(text("ALTER TABLE communication_deliveries ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0"))
+                    if "max_retries" not in cd_cols:
+                        await conn.execute(text("ALTER TABLE communication_deliveries ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 3"))
             else:
                 await conn.execute(text("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS organization VARCHAR(255)"))
                 await conn.execute(text("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS preferred_language VARCHAR(10) DEFAULT 'en'"))
@@ -146,6 +156,9 @@ async def init_db() -> None:
                 await conn.execute(text("ALTER TABLE call_logs ADD COLUMN IF NOT EXISTS action_items TEXT"))
                 await conn.execute(text("ALTER TABLE call_logs ADD COLUMN IF NOT EXISTS started_at TIMESTAMP WITH TIME ZONE"))
                 await conn.execute(text("ALTER TABLE call_logs ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP WITH TIME ZONE"))
+                await conn.execute(text("ALTER TABLE communication_deliveries ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)"))
+                await conn.execute(text("ALTER TABLE communication_deliveries ADD COLUMN IF NOT EXISTS retry_count INTEGER NOT NULL DEFAULT 0"))
+                await conn.execute(text("ALTER TABLE communication_deliveries ADD COLUMN IF NOT EXISTS max_retries INTEGER NOT NULL DEFAULT 3"))
         except Exception:
             pass
 

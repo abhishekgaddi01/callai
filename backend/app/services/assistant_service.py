@@ -1,17 +1,18 @@
 import json
 import re
 from typing import Any, Dict, List, Optional
-import httpx
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.core.config import settings
 from backend.app.models.assistant import AssistantMessage
 from backend.app.models.call import CallSchedule, CallStatus
+from backend.app.models.consent import ConsentRecord
 from backend.app.models.contact import Contact
 from backend.app.models.memory import UserMemory
 from backend.app.models.user import User
+from backend.app.services.ai_service import AIService
+from backend.app.services.intent_service import IntentService
 
 
 class AssistantService:
@@ -88,13 +89,27 @@ class AssistantService:
         )
         upcoming = sched_res.scalars().all()
 
-        mem_res = await db.execute(
-            select(UserMemory)
-            .where(UserMemory.user_id == current_user.id, UserMemory.is_approved.is_(True))
-            .order_by(UserMemory.updated_at.desc())
-            .limit(5)
+        consent_res = await db.execute(
+            select(ConsentRecord)
+            .where(
+                ConsentRecord.user_id == current_user.id,
+                ConsentRecord.consent_type == "AI_MEMORY",
+            )
+            .order_by(ConsentRecord.id.desc())
+            .limit(1)
         )
-        memories = mem_res.scalars().all()
+        latest_consent = consent_res.scalars().first()
+        memory_revoked = bool(latest_consent and latest_consent.status == "REVOKED")
+
+        memories = []
+        if not memory_revoked:
+            mem_res = await db.execute(
+                select(UserMemory)
+                .where(UserMemory.user_id == current_user.id, UserMemory.is_approved.is_(True))
+                .order_by(UserMemory.updated_at.desc())
+                .limit(5)
+            )
+            memories = mem_res.scalars().all()
 
         return {
             "total_contacts": total_contacts,
@@ -107,6 +122,48 @@ class AssistantService:
                 for s in upcoming
             ],
             "approved_memories": [f"{m.title}: {m.content}" for m in memories],
+            "memory_consent_revoked": memory_revoked,
+        }
+
+    @staticmethod
+    def _build_pending_action_spec(
+        intent: str,
+        user_message: str,
+        language: str,
+        entities: Dict[str, Any],
+        memory_candidate: Optional[Dict[str, str]],
+    ) -> Optional[Dict[str, Any]]:
+        """Create a PENDING_CONFIRMATION draft specification for side-effect intents."""
+        if intent not in IntentService.SIDE_EFFECT_INTENTS:
+            return None
+
+        if intent == "SAVE_MEMORY" and memory_candidate:
+            return {
+                "action_type": "save_memory",
+                "title": f"Save preference: {memory_candidate['title'][:80]}",
+                "description": "Requires explicit confirmation before saving to Personal AI Memory.",
+                "payload": memory_candidate,
+            }
+
+        action_map = {
+            "OUTBOUND_CALL": ("outbound_call", "Place Outbound Call"),
+            "SCHEDULE_CALL": ("schedule_call", "Schedule Future Call"),
+            "SEND_SMS": ("send_sms", "Send SMS Message"),
+            "SEND_EMAIL": ("send_email", "Send Email Message"),
+            "CREATE_AUTOMATION": ("create_automation", "Create Recurring Automation"),
+            "SAVE_MEMORY": ("save_memory", "Save Personal AI Memory"),
+        }
+        action_type, prefix = action_map.get(intent, ("outbound_call", "Execute Action"))
+        recipient = entities.get("recipient_name") or entities.get("phone") or entities.get("email") or "Contact"
+        return {
+            "action_type": action_type,
+            "title": f"{prefix}: {str(recipient)[:80]}",
+            "description": f"Drafted from chat in '{language}'. Confirm via /api/v1/actions/{{id}}/confirm to execute.",
+            "payload": {
+                "raw_prompt": user_message,
+                "language": language,
+                **entities,
+            },
         }
 
     @classmethod
@@ -119,45 +176,50 @@ class AssistantService:
         language: str = "en",
     ) -> Dict[str, Any]:
         """Generate a multilingual assistant reply grounded in live DB state."""
+        intent_res = IntentService.classify(user_message, preferred_language=language)
+        effective_lang = intent_res.language
         ctx = await cls._fetch_user_context(db, current_user)
-        memory_candidate = cls.detect_memory_candidate(user_message, language)
-        actions = cls.build_suggested_actions(user_message, language)
+        memory_candidate = cls.detect_memory_candidate(user_message, effective_lang)
+        actions = cls.build_suggested_actions(user_message, effective_lang)
+        pending_action_spec = cls._build_pending_action_spec(
+            intent_res.intent,
+            user_message,
+            effective_lang,
+            intent_res.entities,
+            memory_candidate,
+        )
 
-        if settings.OPENAI_API_KEY:
-            try:
-                system_prompt = (
-                    f"You are CallMate AI 2.0, a helpful personal call assistant for {current_user.full_name} in India. "
-                    f"Respond clearly and concisely in language='{language}' ('en' English, 'hi' Hindi Devanagari, 'kn' Kannada script). "
-                    f"Real workspace context (never invent extra calls/contacts): "
-                    f"Contacts={ctx['total_contacts']}, "
-                    f"Upcoming calls={json.dumps(ctx['upcoming_calls'])}, "
-                    f"User approved memories={json.dumps(ctx['approved_memories'])}. "
-                    f"Never fabricate call records or bypass explicit confirmation before sending or scheduling calls."
-                )
-                messages_payload = [{"role": "system", "content": system_prompt}]
-                for h in history[-8:]:
-                    messages_payload.append({"role": h.role, "content": h.content})
-                messages_payload.append({"role": "user", "content": user_message})
+        system_prompt = (
+            f"You are CallMate AI 2.0, a helpful personal call assistant for {current_user.full_name} in India. "
+            f"Respond clearly and concisely in language='{effective_lang}' ('en' English, 'hi' Hindi Devanagari, 'kn' Kannada script). "
+            f"Detected intent: {intent_res.intent}. "
+            f"Real workspace context (never invent extra calls/contacts): "
+            f"Contacts={ctx['total_contacts']}, "
+            f"Upcoming calls={json.dumps(ctx['upcoming_calls'])}, "
+            f"User approved memories={json.dumps(ctx['approved_memories'])}, "
+            f"Memory consent revoked={ctx['memory_consent_revoked']}. "
+            f"Never fabricate call records or execute side-effect calls/SMS/email/memory without explicit PENDING_CONFIRMATION confirmation."
+        )
+        messages_payload = [{"role": "system", "content": system_prompt}]
+        for h in history[-8:]:
+            messages_payload.append({"role": h.role, "content": h.content})
+        messages_payload.append({"role": "user", "content": user_message})
 
-                async with httpx.AsyncClient(timeout=18.0) as client:
-                    res = await client.post(
-                        "https://api.openai.com/v1/chat/completions",
-                        headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
-                        json={
-                            "model": settings.OPENAI_MODEL,
-                            "messages": messages_payload,
-                            "temperature": 0.5,
-                        },
-                    )
-                    if res.status_code == 200:
-                        reply_text = res.json()["choices"][0]["message"]["content"].strip()
-                        return {
-                            "reply": reply_text,
-                            "suggested_memory": memory_candidate,
-                            "suggested_actions": actions,
-                        }
-            except Exception:
-                pass
+        reply_text, provider_used, _diag = await AIService.call_chat_completion(
+            messages=messages_payload,
+            temperature=0.5,
+            timeout=18.0,
+        )
+        if reply_text:
+            return {
+                "reply": reply_text,
+                "suggested_memory": memory_candidate,
+                "suggested_actions": actions,
+                "detected_intent": intent_res.intent,
+                "detected_language": effective_lang,
+                "provider_used": provider_used,
+                "pending_action_spec": pending_action_spec,
+            }
 
         # Deterministic multilingual fallback grounded strictly in real DB data
         lowered = user_message.lower()
@@ -166,6 +228,7 @@ class AssistantService:
         contacts_count = ctx["total_contacts"]
         next_call = ctx["upcoming_calls"][0] if ctx["upcoming_calls"] else None
 
+        language = effective_lang
         if language == "kn":
             if memory_candidate:
                 reply = (
@@ -266,4 +329,8 @@ class AssistantService:
             "reply": reply,
             "suggested_memory": memory_candidate,
             "suggested_actions": actions,
+            "detected_intent": intent_res.intent,
+            "detected_language": effective_lang,
+            "provider_used": "deterministic_fallback",
+            "pending_action_spec": pending_action_spec,
         }

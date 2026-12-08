@@ -10,6 +10,7 @@ class CommunicationSendRequest(BaseModel):
     subject: Optional[str] = Field(default=None, max_length=255)
     content: str = Field(min_length=1, max_length=4000)
     language: Literal["en", "hi", "kn"] = "en"
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
     confirmed: bool = Field(
         ...,
         description="Explicit user confirmation is required before dispatching SMS or Email."
@@ -29,6 +30,8 @@ class CommunicationDeliveryResponse(BaseModel):
     provider: str
     provider_message_id: Optional[str] = None
     error_detail: Optional[str] = None
+    idempotency_key: Optional[str] = None
+    retry_count: int = 0
     created_at: datetime
     updated_at: datetime
 

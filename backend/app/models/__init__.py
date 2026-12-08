@@ -13,6 +13,8 @@ from backend.app.models.telephony import ProviderWebhookEvent, CallAttempt
 from backend.app.models.assistant import AssistantConversation, AssistantMessage
 from backend.app.models.memory import UserMemory
 from backend.app.models.communication_delivery import CommunicationDelivery
+from backend.app.models.pending_action import PendingAction
+from backend.app.models.automation import AutomationRule
 
 __all__ = [
     "User",
@@ -38,5 +40,7 @@ __all__ = [
     "AssistantConversation",
     "AssistantMessage",
     "UserMemory",
-    "CommunicationDelivery"
+    "CommunicationDelivery",
+    "PendingAction",
+    "AutomationRule",
 ]

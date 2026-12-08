@@ -74,3 +74,22 @@ def verify_webhook_signature(payload_bytes: bytes, signature_header: str, secret
     ).hexdigest()
     
     return hmac.compare_digest(expected_signature, signature_header)
+
+
+def verify_twilio_signature(
+    url: str,
+    params: Dict[str, Any],
+    twilio_signature: str,
+    auth_token: Optional[str] = None,
+) -> bool:
+    """Verifies official X-Twilio-Signature using the Twilio SDK RequestValidator."""
+    token = (auth_token or settings.TELEPHONY_AUTH_TOKEN or settings.TWILIO_AUTH_TOKEN or "").strip()
+    if not token or not twilio_signature:
+        return False
+    try:
+        from twilio.request_validator import RequestValidator
+        validator = RequestValidator(token)
+        clean_params = {str(k): str(v) for k, v in params.items()}
+        return bool(validator.validate(url, clean_params, twilio_signature))
+    except Exception:
+        return False

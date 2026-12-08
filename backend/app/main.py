@@ -26,6 +26,9 @@ from backend.app.api.v1.dashboard import router as dashboard_router
 from backend.app.api.v1.assistant import router as assistant_router
 from backend.app.api.v1.memories import router as memories_router
 from backend.app.api.v1.communications import router as communications_router
+from backend.app.api.v1.actions import router as actions_router
+from backend.app.api.v1.consent import router as consent_router
+from backend.app.api.v1.automations import router as automations_router
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +112,9 @@ app.include_router(webhooks_router, prefix=f"{api_v1}/webhooks", tags=["Webhooks
 app.include_router(assistant_router, prefix=f"{api_v1}/assistant", tags=["AI Assistant"])
 app.include_router(memories_router, prefix=f"{api_v1}/memories", tags=["Personal AI Memory"])
 app.include_router(communications_router, prefix=f"{api_v1}/communications", tags=["SMS & Email Deliveries"])
+app.include_router(actions_router, prefix=f"{api_v1}/actions", tags=["Action Confirmations"])
+app.include_router(consent_router, prefix=f"{api_v1}/consent", tags=["Consent Governance"])
+app.include_router(automations_router, prefix=f"{api_v1}/automations", tags=["Automations"])
 
 @app.get("/health", tags=["System Health"])
 @app.get(f"{api_v1}/health", tags=["System Health"])
