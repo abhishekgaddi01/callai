@@ -96,3 +96,275 @@
 .gradient-text {
   @apply bg-clip-text text-transparent bg-gradient-to-r from-brand-600 via-indigo-500 to-blue-500 dark:from-brand-400 dark:via-indigo-300 dark:to-blue-400;
 }
+
+/* ==========================================================================
+   CallMate AI 2.00s Futuristic Intro Reveal (60 FPS GPU-composited timeline)
+   ========================================================================== */
+@keyframes cmIntroStage {
+  0%, 84% {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale3d(1.035, 1.035, 1);
+  }
+}
+
+@keyframes cmSingularity {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.15, 0.15, 1);
+  }
+  6% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale3d(1.2, 1.2, 1);
+  }
+  24% {
+    opacity: 0.95;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.85, 0.85, 1);
+  }
+  38%, 100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.1, 0.1, 1);
+  }
+}
+
+@keyframes cmEnergyPulse {
+  0%, 2% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.06, 0.06, 1);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  42%, 100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(3.2, 3.2, 1);
+  }
+}
+
+@keyframes cmSoundRing {
+  0%, 4% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.12, 0.12, 1);
+  }
+  18% {
+    opacity: 0.85;
+  }
+  52%, 100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(2.6, 2.6, 1);
+  }
+}
+
+@keyframes cmParticleConverge {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--px-start), var(--py-start), 0) scale3d(0.2, 0.2, 1);
+  }
+  12% {
+    opacity: 0.95;
+    transform: translate3d(var(--px-mid), var(--py-mid), 0) scale3d(1, 1, 1);
+  }
+  32% {
+    opacity: 0.9;
+    transform: translate3d(0, 0, 0) scale3d(0.6, 0.6, 1);
+  }
+  42%, 100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale3d(0.1, 0.1, 1);
+  }
+}
+
+@keyframes cmAuraGlow {
+  0%, 16% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.45, 0.45, 1);
+  }
+  36% {
+    opacity: 0.85;
+    transform: translate3d(-50%, -50%, 0) scale3d(1, 1, 1);
+  }
+  78% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale3d(1.12, 1.12, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(1.25, 1.25, 1);
+  }
+}
+
+@keyframes cmLogoMaterialize {
+  0%, 23% {
+    opacity: 0;
+    transform: perspective(900px) translate3d(0, 26px, -80px) rotateX(28deg) rotateY(-18deg) scale3d(0.42, 0.42, 1);
+  }
+  42% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 14px, 0) rotateX(0deg) rotateY(0deg) scale3d(1.06, 1.06, 1);
+  }
+  58% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 12px, 0) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1);
+  }
+  70%, 76% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  81% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) scale3d(1.06, 1.06, 1);
+  }
+  88%, 100% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes cmWaveBar {
+  0%, 24% {
+    opacity: 0;
+    transform: scaleY(0.15);
+  }
+  34% {
+    opacity: 0.95;
+    transform: scaleY(1);
+  }
+  48% {
+    opacity: 1;
+    transform: scaleY(0.45);
+  }
+  58% {
+    opacity: 0.9;
+    transform: scaleY(0.92);
+  }
+  68%, 100% {
+    opacity: 0;
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes cmWaveSweep {
+  0%, 24% {
+    opacity: 0;
+    transform: translate3d(-65%, -50%, 0) scaleX(0.7);
+  }
+  36% {
+    opacity: 0.95;
+  }
+  62% {
+    opacity: 0.8;
+    transform: translate3d(65%, -50%, 0) scaleX(1.1);
+  }
+  70%, 100% {
+    opacity: 0;
+    transform: translate3d(85%, -50%, 0) scaleX(0.8);
+  }
+}
+
+@keyframes cmCinematicSheen {
+  0%, 42% {
+    opacity: 0;
+    transform: translate3d(-150%, 0, 0) skewX(-22deg);
+  }
+  50% {
+    opacity: 0.9;
+  }
+  64% {
+    opacity: 0.85;
+    transform: translate3d(160%, 0, 0) skewX(-22deg);
+  }
+  68%, 76% {
+    opacity: 0;
+    transform: translate3d(-150%, 0, 0) skewX(-22deg);
+  }
+  81% {
+    opacity: 0.75;
+    transform: translate3d(160%, 0, 0) skewX(-22deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(160%, 0, 0) skewX(-22deg);
+  }
+}
+
+@keyframes cmBrandReveal {
+  0%, 61% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale3d(0.95, 0.95, 1);
+  }
+  74% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  84%, 100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes cmTaglineReveal {
+  0%, 67% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  80%, 100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.cm-intro-stage {
+  animation: cmIntroStage 2000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+.cm-singularity {
+  animation: cmSingularity 2000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+.cm-energy-pulse {
+  animation: cmEnergyPulse 2000ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+.cm-sound-ring-1 {
+  animation: cmSoundRing 2000ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+.cm-sound-ring-2 {
+  animation: cmSoundRing 2000ms cubic-bezier(0.16, 1, 0.3, 1) 110ms forwards;
+  will-change: transform, opacity;
+}
+.cm-particle {
+  animation: cmParticleConverge 2000ms cubic-bezier(0.25, 0.85, 0.35, 1) var(--p-delay, 0ms) forwards;
+  will-change: transform, opacity;
+}
+.cm-aura {
+  animation: cmAuraGlow 2000ms ease-out forwards;
+  will-change: transform, opacity;
+}
+.cm-logo-core {
+  animation: cmLogoMaterialize 2000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+.cm-wave-bar {
+  animation: cmWaveBar 2000ms ease-in-out var(--w-delay, 0ms) forwards;
+  will-change: transform, opacity;
+}
+.cm-wave-sweep {
+  animation: cmWaveSweep 2000ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  will-change: transform, opacity;
+}
+.cm-sheen {
+  animation: cmCinematicSheen 2000ms ease-in-out forwards;
+  will-change: transform, opacity;
+}
+.cm-brand-title {
+  animation: cmBrandReveal 2000ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+.cm-tagline {
+  animation: cmTaglineReveal 2000ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}

@@ -5,6 +5,7 @@ import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import Navbar from "@/components/Navbar";
 import NotificationToast from "@/components/NotificationToast";
+import CinematicIntro from "@/components/CinematicIntro";
 
 export const metadata: Metadata = {
   title: "CallMate AI — Your Personal AI Call Assistant for India",
@@ -25,6 +26,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased">
         <AuthProvider>
+          <CinematicIntro />
           <Navbar />
           <NotificationToast />
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
