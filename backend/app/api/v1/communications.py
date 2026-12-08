@@ -49,6 +49,14 @@ async def list_communication_deliveries(
     )
     all_rows = all_res.scalars().all()
 
+    smtp_configured = bool((settings.SMTP_HOST or "").strip())
+    sms_configured = bool(
+        (settings.TELEPHONY_ACCOUNT_SID or settings.TWILIO_ACCOUNT_SID or "").strip()
+        and (settings.TELEPHONY_AUTH_TOKEN or settings.TWILIO_AUTH_TOKEN or "").strip()
+        and (settings.TELEPHONY_FROM_NUMBER or "").strip()
+        and settings.TELEPHONY_PROVIDER.lower() == "twilio"
+    )
+
     summary = CommunicationDeliverySummary(
         total=len(all_rows),
         sent=sum(1 for r in all_rows if r.status == "SENT"),
@@ -56,6 +64,8 @@ async def list_communication_deliveries(
         failed=sum(1 for r in all_rows if r.status == "FAILED"),
         sms_count=sum(1 for r in all_rows if r.channel == "SMS"),
         email_count=sum(1 for r in all_rows if r.channel == "EMAIL"),
+        smtp_configured=smtp_configured,
+        sms_configured=sms_configured,
     )
 
     items: List[CommunicationDeliveryResponse] = [

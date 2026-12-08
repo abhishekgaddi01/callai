@@ -32,11 +32,15 @@ async def bootstrap_superadmin():
             await db.commit()
             print(f"Updated existing user to 1 Main Admin (SUPERADMIN): {existing.email}")
         else:
+            phone_res = await db.execute(
+                select(User.id).where(User.phone == "+919999999999")
+            )
+            default_phone = None if phone_res.scalar() else "+919999999999"
             superadmin = User(
                 email=target_email,
                 hashed_password=get_password_hash(settings.SUPERADMIN_PASSWORD),
                 full_name=settings.SUPERADMIN_NAME,
-                phone="+919999999999",
+                phone=default_phone,
                 role=UserRole.SUPERADMIN,
                 status=UserStatus.ACTIVE,
                 is_verified=True,

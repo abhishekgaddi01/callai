@@ -42,6 +42,8 @@ class CommunicationDeliverySummary(BaseModel):
     failed: int = 0
     sms_count: int = 0
     email_count: int = 0
+    smtp_configured: bool = False
+    sms_configured: bool = False
 
 
 class CommunicationDeliveryListResponse(BaseModel):

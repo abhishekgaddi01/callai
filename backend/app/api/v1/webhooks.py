@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-@router.post("/telephony-callback")
-@router.post("/telephony/callback")
+@router.post("/telephony-callback", operation_id="telephony_provider_callback_legacy")
+@router.post("/telephony/callback", operation_id="telephony_provider_callback_v1")
 async def telephony_provider_callback(
     request: Request,
     db: AsyncSession = Depends(get_db)

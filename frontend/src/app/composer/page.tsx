@@ -738,7 +738,10 @@ export default function ComposerPage() {
                 <Mail className="w-4 h-4 text-brand-500" />
                 <span>SMS &amp; Email Delivery Status</span>
               </h3>
-              <p className="text-[11px] text-slate-400">Real provider statuses from `/communications/deliveries`</p>
+              <p className="text-[11px] text-slate-400">
+                SMTP: {deliverySummary.smtp_configured ? "Configured" : "Dev Log (set SMTP_HOST)"} • SMS:{" "}
+                {deliverySummary.sms_configured ? "Twilio Live" : "Dev Log (set Twilio)"}
+              </p>
             </div>
             <div className="flex items-center gap-1.5 text-[10px] font-bold">
               <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">

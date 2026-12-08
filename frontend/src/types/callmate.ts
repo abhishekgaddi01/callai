@@ -156,6 +156,8 @@ export interface CommunicationDeliverySummary {
   failed: number;
   sms_count: number;
   email_count: number;
+  smtp_configured?: boolean;
+  sms_configured?: boolean;
 }
 
 export interface CommunicationDeliveryListResponse {
