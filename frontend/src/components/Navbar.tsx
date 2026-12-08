@@ -18,7 +18,9 @@ import {
   LogOut,
   User as UserIcon,
   Sun,
-  Moon
+  Moon,
+  Bot,
+  Brain
 } from "lucide-react";
 
 export default function Navbar() {
@@ -65,12 +67,14 @@ export default function Navbar() {
 
   const navLinks = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/assistant", label: "AI Assistant", icon: Bot },
     { href: "/calls", label: "Calls", icon: PhoneCall },
     { href: "/contacts", label: "Contacts", icon: Users },
     { href: "/composer", label: "AI Composer", icon: Sparkles },
     { href: "/voices", label: "Voice Studio", icon: Mic },
     { href: "/schedules", label: "Schedules", icon: Calendar },
     { href: "/history", label: "Call History", icon: History },
+    { href: "/memory", label: "Memory", icon: Brain },
   ];
 
   if (isAdmin) {

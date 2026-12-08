@@ -18,10 +18,14 @@ import {
   Mic,
   Users,
   Play,
-  Pause
+  Pause,
+  Mail,
+  MessageSquareText,
+  RefreshCw
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import type { CommunicationDeliveryItem, CommunicationDeliverySummary, DeliveryChannel } from "@/types/callmate";
 
 export default function ComposerPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -47,8 +51,22 @@ export default function ComposerPage() {
   const [isPlayingPreview, setIsPlayingPreview] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Saved templates
+  // Saved templates & SMS/Email delivery tracking
   const [savedMessages, setSavedMessages] = useState<any[]>([]);
+  const [deliveries, setDeliveries] = useState<CommunicationDeliveryItem[]>([]);
+  const [deliverySummary, setDeliverySummary] = useState<CommunicationDeliverySummary>({
+    total: 0,
+    sent: 0,
+    logged_dev: 0,
+    failed: 0,
+    sms_count: 0,
+    email_count: 0,
+  });
+  const [deliveryChannel, setDeliveryChannel] = useState<DeliveryChannel>("SMS");
+  const [deliveryRecipient, setDeliveryRecipient] = useState("");
+  const [deliverySubject, setDeliverySubject] = useState("");
+  const [confirmDeliverySend, setConfirmDeliverySend] = useState(false);
+  const [isSendingCommunication, setIsSendingCommunication] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -71,16 +89,86 @@ export default function ComposerPage() {
   const loadInitialData = async () => {
     if (!user) return;
     try {
-      const [c, m] = await Promise.all([
+      const [c, m, deliv] = await Promise.all([
         api.listContacts().catch(() => []),
-        api.listMessages().catch(() => [])
+        api.listMessages().catch(() => []),
+        api.listDeliveries(undefined, 20).catch(() => null),
       ]);
       setContacts(c);
       setSavedMessages(m);
+      if (deliv) {
+        setDeliveries(deliv.items || []);
+        setDeliverySummary(deliv.summary);
+      }
+
+      if (typeof window !== "undefined") {
+        const paramContactId = Number(new URLSearchParams(window.location.search).get("contact_id") || 0);
+        if (paramContactId && c.some((item: any) => item.id === paramContactId)) {
+          const found = c.find((item: any) => item.id === paramContactId);
+          setSelectedContactId(paramContactId);
+          setRecipientName(found.name);
+          setDeliveryRecipient(found.phone || found.email || "");
+          if (found.preferred_language && ["en", "kn", "hi"].includes(found.preferred_language)) {
+            setTargetLanguage(found.preferred_language);
+          }
+        }
+      }
     } catch (e: any) {
       if (e?.status === 401) {
         router.push("/login");
       }
+    }
+  };
+
+  const handleSendCommunication = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const content = (generatedContent || prompt).trim();
+    if (!content) {
+      setStatusMessage({ type: "error", text: "Compose or draft a message before sending SMS or Email." });
+      return;
+    }
+    if (!deliveryRecipient.trim()) {
+      setStatusMessage({
+        type: "error",
+        text: `Enter a recipient ${deliveryChannel === "EMAIL" ? "email address" : "phone number"}.`,
+      });
+      return;
+    }
+    if (!confirmDeliverySend) {
+      setStatusMessage({
+        type: "error",
+        text: "Please check the confirmation box before sending SMS or Email.",
+      });
+      return;
+    }
+
+    setIsSendingCommunication(true);
+    setStatusMessage(null);
+    try {
+      const res = await api.sendCommunication({
+        channel: deliveryChannel,
+        contact_id: selectedContactId ? Number(selectedContactId) : undefined,
+        recipient: deliveryRecipient.trim(),
+        subject: deliveryChannel === "EMAIL" ? deliverySubject.trim() || generatedTitle || "CallMate AI Message" : undefined,
+        content,
+        language: targetLanguage,
+        confirmed: true,
+      });
+      setStatusMessage({
+        type: res.status === "FAILED" ? "error" : "success",
+        text:
+          res.status === "SENT"
+            ? `${res.channel} sent to ${res.recipient} via ${res.provider}.`
+            : res.status === "LOGGED_DEV"
+            ? `${res.channel} logged for ${res.recipient} (${res.provider} — configure SMTP/Twilio for live dispatch).`
+            : `${res.channel} failed: ${res.error_detail || "Delivery error"}`,
+      });
+      setConfirmDeliverySend(false);
+      await loadInitialData();
+    } catch (err: any) {
+      setStatusMessage({ type: "error", text: err?.message || "Failed to dispatch communication." });
+    } finally {
+      setIsSendingCommunication(false);
     }
   };
 
@@ -273,6 +361,7 @@ export default function ComposerPage() {
                     const c = contacts.find((item) => item.id === Number(val));
                     if (c) {
                       setRecipientName(c.name);
+                      setDeliveryRecipient(deliveryChannel === "EMAIL" ? c.email || "" : c.phone || "");
                       if (c.preferred_language && ["en", "kn", "hi"].includes(c.preferred_language)) {
                         setTargetLanguage(c.preferred_language);
                       }
@@ -559,6 +648,162 @@ export default function ComposerPage() {
               Generates your spoken script in natural Hindi phrasing.
             </p>
           </div>
+        </div>
+      </div>
+
+      {/* Direct SMS & Email Dispatch + Live Delivery Status */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form onSubmit={handleSendCommunication} className="lg:col-span-5 glass-card p-6 space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Send className="w-4 h-4 text-brand-500" />
+              <span>Send Follow-up SMS / Email</span>
+            </h3>
+            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 text-[11px] font-bold">
+              {(["SMS", "EMAIL"] as const).map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  onClick={() => {
+                    setDeliveryChannel(ch);
+                    if (selectedContactId) {
+                      const c = contacts.find((item) => item.id === Number(selectedContactId));
+                      if (c) setDeliveryRecipient(ch === "EMAIL" ? c.email || "" : c.phone || "");
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg transition-colors ${
+                    deliveryChannel === ch
+                      ? "bg-white dark:bg-slate-900 text-brand-600 dark:text-brand-400 shadow-2xs"
+                      : "text-slate-500"
+                  }`}
+                >
+                  {ch}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              {deliveryChannel === "EMAIL" ? "Recipient Email" : "Recipient Phone"}
+            </label>
+            <input
+              type={deliveryChannel === "EMAIL" ? "email" : "text"}
+              value={deliveryRecipient}
+              onChange={(e) => setDeliveryRecipient(e.target.value)}
+              placeholder={deliveryChannel === "EMAIL" ? "recipient@example.com" : "+919876543210"}
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/70 text-xs outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+
+          {deliveryChannel === "EMAIL" && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Email Subject
+              </label>
+              <input
+                type="text"
+                value={deliverySubject}
+                onChange={(e) => setDeliverySubject(e.target.value)}
+                placeholder={generatedTitle || "Follow-up from CallMate AI"}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/70 text-xs outline-none focus:ring-2 focus:ring-brand-500"
+              />
+            </div>
+          )}
+
+          <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={confirmDeliverySend}
+              onChange={(e) => setConfirmDeliverySend(e.target.checked)}
+              className="mt-0.5 rounded text-brand-600 focus:ring-brand-500"
+            />
+            <span>I confirm sending the composed script above via {deliveryChannel}.</span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={isSendingCommunication || !confirmDeliverySend}
+            className="w-full py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 shadow-glow disabled:opacity-50 flex items-center justify-center gap-1.5"
+          >
+            {deliveryChannel === "EMAIL" ? <Mail className="w-3.5 h-3.5" /> : <MessageSquareText className="w-3.5 h-3.5" />}
+            <span>{isSendingCommunication ? "Dispatching..." : `Confirm & Send ${deliveryChannel}`}</span>
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 glass-card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Mail className="w-4 h-4 text-brand-500" />
+                <span>SMS &amp; Email Delivery Status</span>
+              </h3>
+              <p className="text-[11px] text-slate-400">Real provider statuses from `/communications/deliveries`</p>
+            </div>
+            <div className="flex items-center gap-1.5 text-[10px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                Sent: {deliverySummary.sent}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                Dev Log: {deliverySummary.logged_dev}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                Failed: {deliverySummary.failed}
+              </span>
+              <button
+                type="button"
+                onClick={loadInitialData}
+                aria-label="Refresh delivery status"
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {deliveries.length === 0 ? (
+            <p className="text-xs text-slate-500 py-8 text-center">
+              No SMS or Email deliveries logged yet. Send a confirmed follow-up on the left to track delivery status.
+            </p>
+          ) : (
+            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+              {deliveries.map((d) => (
+                <div
+                  key={d.id}
+                  className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                        {d.channel}
+                      </span>
+                      <span className="font-bold text-slate-900 dark:text-white truncate">
+                        {d.contact_name ? `${d.contact_name} (${d.recipient})` : d.recipient}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
+                      {d.message_preview}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                        d.status === "SENT"
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          : d.status === "FAILED"
+                          ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                          : "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                      }`}
+                    >
+                      {d.status.replace("_", " ")}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">{d.provider}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

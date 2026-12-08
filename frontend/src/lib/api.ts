@@ -1,3 +1,21 @@
+import type {
+  AnalyticsSummaryResponse,
+  AssistantChatRequest,
+  AssistantChatResponse,
+  AssistantConversation,
+  AssistantMessage,
+  CommunicationDeliveryItem,
+  CommunicationDeliveryListResponse,
+  CommunicationSendPayload,
+  DashboardNotificationItem,
+  MemoryCreatePayload,
+  MemoryOverviewResponse,
+  MemoryUpdatePayload,
+  SupportedLanguage,
+  UserMemoryItem,
+  VoiceOption,
+} from "@/types/callmate";
+
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   (typeof window !== "undefined"
@@ -165,7 +183,7 @@ export const api = {
     request<any>("/messages/ai-suggest", { method: "POST", body: JSON.stringify(data) }),
 
   // Audio & Voices
-  listVoices: () => request<any[]>("/audio/voices"),
+  listVoices: () => request<VoiceOption[]>("/audio/voices"),
   listAudioAssets: () => request<any[]>("/audio"),
   uploadAudio: (formData: FormData) => request<any>("/audio/upload", { method: "POST", body: formData }),
   deleteAudio: (id: number) => request<any>(`/audio/${id}`, { method: "DELETE" }),
@@ -192,8 +210,48 @@ export const api = {
     request<any[]>(`/dashboard/upcoming-calls${limit ? `?limit=${limit}` : ""}`),
   getDashboardRecentActivity: (limit?: number) =>
     request<any[]>(`/dashboard/recent-activity${limit ? `?limit=${limit}` : ""}`),
+  getDashboardNotifications: (limit?: number) =>
+    request<DashboardNotificationItem[]>(`/dashboard/notifications${limit ? `?limit=${limit}` : ""}`),
   getRecentContacts: (limit?: number) =>
     request<any[]>(`/contacts/recent${limit ? `?limit=${limit}` : ""}`),
+
+  // AI Assistant Conversations
+  listAssistantConversations: () => request<AssistantConversation[]>("/assistant/conversations"),
+  createAssistantConversation: (data: { title?: string; language?: SupportedLanguage }) =>
+    request<AssistantConversation>("/assistant/conversations", { method: "POST", body: JSON.stringify(data) }),
+  getAssistantMessages: (conversationId: number) =>
+    request<AssistantMessage[]>(`/assistant/conversations/${conversationId}/messages`),
+  deleteAssistantConversation: (conversationId: number) =>
+    request<any>(`/assistant/conversations/${conversationId}`, { method: "DELETE" }),
+  sendAssistantChat: (data: AssistantChatRequest) =>
+    request<AssistantChatResponse>("/assistant/chat", { method: "POST", body: JSON.stringify(data) }),
+
+  // Personal AI Memory
+  listMemories: (category?: string, search?: string) => {
+    const q = new URLSearchParams();
+    if (category && category !== "ALL") q.append("category", category);
+    if (search) q.append("search", search);
+    const qs = q.toString();
+    return request<MemoryOverviewResponse>(`/memories${qs ? `?${qs}` : ""}`);
+  },
+  createMemory: (data: MemoryCreatePayload) =>
+    request<UserMemoryItem>("/memories", { method: "POST", body: JSON.stringify(data) }),
+  updateMemory: (memoryId: number, data: MemoryUpdatePayload) =>
+    request<UserMemoryItem>(`/memories/${memoryId}`, { method: "PUT", body: JSON.stringify(data) }),
+  deleteMemory: (memoryId: number) =>
+    request<any>(`/memories/${memoryId}`, { method: "DELETE" }),
+  clearAllMemories: () =>
+    request<{ deleted_count: number; message: string }>("/memories", { method: "DELETE" }),
+
+  // Communications (SMS & Email Delivery Status)
+  listDeliveries: (channel?: string, limit: number = 30) => {
+    const q = new URLSearchParams();
+    if (channel && channel !== "ALL") q.append("channel", channel);
+    q.append("limit", limit.toString());
+    return request<CommunicationDeliveryListResponse>(`/communications/deliveries?${q.toString()}`);
+  },
+  sendCommunication: (data: CommunicationSendPayload) =>
+    request<CommunicationDeliveryItem>("/communications/send", { method: "POST", body: JSON.stringify(data) }),
 
   // Calls & Schedules
   getCallMetrics: () => request<any>("/calls/metrics"),
@@ -270,5 +328,5 @@ export const api = {
     request<any>(`/admin/settings/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value, description }) }),
 
   // Analytics
-  getAnalyticsSummary: () => request<any>("/analytics/summary"),
+  getAnalyticsSummary: () => request<AnalyticsSummaryResponse>("/analytics/summary"),
 };

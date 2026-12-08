@@ -19,7 +19,8 @@ import {
   Plus,
   CheckCircle2,
   AlertCircle,
-  Send
+  Send,
+  Volume2
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { api } from "@/lib/api";
@@ -79,8 +80,10 @@ export default function LiveCallsPage() {
   const [bookedSlot, setBookedSlot] = useState<string | null>(null);
   const [isBookingAppointment, setIsBookingAppointment] = useState(false);
 
-  // Live transcript state (user-driven, starts empty)
+  // Live transcript & summary state (user-driven, starts empty)
   const [transcriptInput, setTranscriptInput] = useState("");
+  const [callSummaryNote, setCallSummaryNote] = useState("");
+  const [isSpeakingPrompt, setIsSpeakingPrompt] = useState(false);
   const [transcriptLines, setTranscriptLines] = useState<
     Array<{ sender: "caller" | "ai"; text: string; time: string }>
   >([]);
@@ -203,8 +206,35 @@ export default function LiveCallsPage() {
     setTranscriptInput("");
   };
 
+  const handleSpeakGreeting = () => {
+    if (!selectedContact || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (isSpeakingPrompt) {
+      window.speechSynthesis.cancel();
+      setIsSpeakingPrompt(false);
+      return;
+    }
+    const lang = selectedContact.preferred_language || user?.preferred_language || "en";
+    const text =
+      lang === "kn"
+        ? `ನಮಸ್ಕಾರ ${selectedContact.name}, ಇದು ಕಾಲ್‌ಮೇಟ್ ಎಐ ಕರೆ ಸಹಾಯಕ.`
+        : lang === "hi"
+        ? `नमस्ते ${selectedContact.name}, यह कॉलमेट एआई कॉल सहायक है।`
+        : `Hello ${selectedContact.name}, this is CallMate AI calling on behalf of ${user?.full_name || "your contact"}.`;
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.lang = lang === "kn" ? "kn-IN" : lang === "hi" ? "hi-IN" : "en-IN";
+    utt.onend = () => setIsSpeakingPrompt(false);
+    utt.onerror = () => setIsSpeakingPrompt(false);
+    setIsSpeakingPrompt(true);
+    window.speechSynthesis.speak(utt);
+  };
+
   const handleEndCall = async () => {
     if (!selectedContact) return;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      setIsSpeakingPrompt(false);
+    }
     playTone(300);
     setCallActive(false);
     setIsSavingCall(true);
@@ -220,10 +250,13 @@ export default function LiveCallsPage() {
         recipient_phone: selectedContact.phone,
         duration_seconds: Math.max(1, callSeconds),
         transcript: fullTranscript || `Call completed with ${selectedContact.name}.`,
-        summary: `Call with ${selectedContact.name} completed (${Math.max(1, callSeconds)}s).`,
+        summary:
+          callSummaryNote.trim() ||
+          `Call with ${selectedContact.name} completed (${Math.max(1, callSeconds)}s).`,
         status: "COMPLETED"
       });
       setCallCompletedData(savedLog);
+      setCallSummaryNote("");
     } catch (err: any) {
       setStatusMessage({ type: "error", text: err?.message || "Failed to save call record." });
     } finally {
@@ -458,9 +491,19 @@ export default function LiveCallsPage() {
 
               {/* Session Transcript */}
               <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-                  <Sparkles className="w-4 h-4" />
-                  <span>Call Notes & Transcript</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                    <Sparkles className="w-4 h-4" />
+                    <span>Call Notes &amp; Transcript</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSpeakGreeting}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 transition-colors"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>{isSpeakingPrompt ? "Stop Greeting" : "Speak Greeting"}</span>
+                  </button>
                 </div>
 
                 <div className="space-y-2 max-h-36 overflow-y-auto pr-1 text-xs">
@@ -480,22 +523,31 @@ export default function LiveCallsPage() {
                 </div>
 
                 {callActive && (
-                  <form onSubmit={handleAddTranscriptNote} className="flex items-center gap-2 pt-1">
+                  <div className="space-y-2 pt-1">
+                    <form onSubmit={handleAddTranscriptNote} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={transcriptInput}
+                        onChange={(e) => setTranscriptInput(e.target.value)}
+                        placeholder="Add live call note to transcript..."
+                        className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="p-2 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700"
+                        title="Add note"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
                     <input
                       type="text"
-                      value={transcriptInput}
-                      onChange={(e) => setTranscriptInput(e.target.value)}
-                      placeholder="Add live call note to transcript..."
-                      className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none"
+                      value={callSummaryNote}
+                      onChange={(e) => setCallSummaryNote(e.target.value)}
+                      placeholder="Optional call summary to save on completion..."
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none"
                     />
-                    <button
-                      type="submit"
-                      className="p-2 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700"
-                      title="Add note"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                    </button>
-                  </form>
+                  </div>
                 )}
               </div>
 

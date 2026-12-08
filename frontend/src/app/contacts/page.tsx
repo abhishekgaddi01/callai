@@ -30,7 +30,8 @@ import {
   Copy,
   Check,
   LayoutGrid,
-  Table as TableIcon
+  Table as TableIcon,
+  MessageSquare
 } from "lucide-react";
 import { api } from "@/lib/api";
 import EmptyState from "@/components/EmptyState";
@@ -652,16 +653,26 @@ export default function ContactsPage() {
                         </div>
                       </div>
 
-                      {/* Bottom Row: Date & Schedule Call Button */}
-                      <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[11px] text-slate-400">
+                      {/* Bottom Row: Date & Quick Communication Actions */}
+                      <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2 text-[11px] text-slate-400">
                         <span>Added {new Date(c.created_at).toLocaleDateString("en-IN")}</span>
-                        <Link
-                          href={`/schedules?contact_id=${c.id}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-950/50 hover:bg-brand-100 transition-colors"
-                        >
-                          <PhoneCall className="w-3 h-3" />
-                          <span>Schedule Call</span>
-                        </Link>
+                        <div className="flex items-center gap-1.5">
+                          <Link
+                            href={`/composer?contact_id=${c.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 transition-colors"
+                            title="Draft message, SMS or Email"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>Message</span>
+                          </Link>
+                          <Link
+                            href={`/schedules?contact_id=${c.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-950/50 hover:bg-brand-100 transition-colors"
+                          >
+                            <PhoneCall className="w-3 h-3" />
+                            <span>Call</span>
+                          </Link>
+                        </div>
                       </div>
                     </div>
                   );

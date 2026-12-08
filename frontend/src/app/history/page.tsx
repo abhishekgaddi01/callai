@@ -508,6 +508,19 @@ export default function HistoryPage() {
                   <span>{formatDate(log.created_at)}</span>
                 </div>
 
+                {/* Call Summary Preview */}
+                {log.summary && (
+                  <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/50 border border-black/5 dark:border-white/5 space-y-1">
+                    <p className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${theme.textSecondary}`}>
+                      <Sparkles className="w-3 h-3" />
+                      <span>Call Summary</span>
+                    </p>
+                    <p className={`text-[11px] leading-snug line-clamp-2 ${theme.textPrimary}`}>
+                      {log.summary}
+                    </p>
+                  </div>
+                )}
+
                 {/* Bottom Row: Outcome Badge */}
                 <div className="pt-2 flex items-center justify-between border-t border-black/5 dark:border-white/5">
                   <span className={`text-xs font-bold px-3 py-1 rounded-full ${outcome.bg} shadow-xs`}>
@@ -531,6 +544,7 @@ export default function HistoryPage() {
                 <tr>
                   <th className="py-3.5 px-6">Contact</th>
                   <th className="py-3.5 px-4">Date & Time</th>
+                  <th className="py-3.5 px-4">Summary</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-4">Duration</th>
                   <th className="py-3.5 px-6 text-right">Actions</th>
@@ -557,6 +571,11 @@ export default function HistoryPage() {
                       </td>
                       <td className="py-4 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {formatDate(log.created_at)} {formatTime(log.created_at)}
+                      </td>
+                      <td className="py-4 px-4 max-w-xs">
+                        <p className="text-slate-600 dark:text-slate-300 line-clamp-2">
+                          {log.summary || log.message?.content || "No summary recorded"}
+                        </p>
                       </td>
                       <td className="py-4 px-4 whitespace-nowrap">
                         <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${outcome.bg}`}>

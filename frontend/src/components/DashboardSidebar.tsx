@@ -17,7 +17,9 @@ import {
   Menu,
   X,
   PlusCircle,
-  PhoneCall
+  PhoneCall,
+  Bot,
+  Brain
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 
@@ -32,6 +34,8 @@ export default function DashboardSidebar({ onQuickAddContact }: DashboardSidebar
 
   const navItems = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/assistant", label: "AI Assistant", icon: Bot },
+    { href: "/memory", label: "AI Memory", icon: Brain },
     { href: "/calls", label: "Calls", icon: PhoneCall },
     { href: "/contacts", label: "Contacts", icon: Users },
     { href: "/composer", label: "Create Message", icon: Sparkles },

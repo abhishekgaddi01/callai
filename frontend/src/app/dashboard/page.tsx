@@ -17,10 +17,30 @@ import {
   FileText,
   RotateCcw,
   UserPlus,
-  RefreshCw
+  RefreshCw,
+  Bell,
+  Bot,
+  Brain,
+  BarChart3,
+  MessageSquare,
+  Mail
 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid
+} from "recharts";
 import { useAuth } from "@/lib/auth-context";
 import { api } from "@/lib/api";
+import type {
+  AnalyticsSummaryResponse,
+  DashboardNotificationItem,
+  RecentConversationSummary
+} from "@/types/callmate";
 import StatCard from "@/components/StatCard";
 import EmptyState from "@/components/EmptyState";
 import TranscriptModal from "@/components/TranscriptModal";
@@ -97,6 +117,9 @@ export default function DashboardPage() {
   const [upcomingCalls, setUpcomingCalls] = useState<UpcomingCall[]>([]);
   const [recentActivities, setRecentActivities] = useState<RecentActivity[]>([]);
   const [recentContacts, setRecentContacts] = useState<RecentContact[]>([]);
+  const [notifications, setNotifications] = useState<DashboardNotificationItem[]>([]);
+  const [recentConversations, setRecentConversations] = useState<RecentConversationSummary[]>([]);
+  const [analytics, setAnalytics] = useState<AnalyticsSummaryResponse | null>(null);
   const [voiceSummary, setVoiceSummary] = useState<VoiceSummaryData>({
     preferred_voice: "alloy",
     preferred_language: "en",
@@ -118,14 +141,22 @@ export default function DashboardPage() {
     setLoadError(null);
 
     try {
-      // Fetch comprehensive authenticated dashboard overview
-      const data = await api.getDashboardOverview();
+      // Fetch comprehensive authenticated dashboard overview and real usage analytics
+      const [data, analyticsRes] = await Promise.all([
+        api.getDashboardOverview(),
+        api.getAnalyticsSummary().catch(() => null),
+      ]);
       if (data) {
         if (data.statistics) setStats(data.statistics);
         if (data.upcoming_calls) setUpcomingCalls(data.upcoming_calls);
         if (data.recent_activity) setRecentActivities(data.recent_activity);
         if (data.recent_contacts) setRecentContacts(data.recent_contacts);
         if (data.voice_summary) setVoiceSummary(data.voice_summary);
+        setNotifications(data.notifications || []);
+        setRecentConversations(data.recent_conversations || []);
+      }
+      if (analyticsRes) {
+        setAnalytics(analyticsRes);
       }
     } catch (err: any) {
       if (err?.status === 401) {
@@ -305,8 +336,21 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Quick Actions Row matching Screen 4 (New Message | Record Voice | Schedule Call) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        {/* Quick Actions Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          <Link
+            href="/assistant"
+            className="glass-card p-4 rounded-2xl border border-brand-200/80 dark:border-brand-900/50 bg-brand-50/40 dark:bg-brand-950/30 hover:border-brand-400 transition-all flex items-center gap-3.5 group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+              <Bot className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-900 dark:text-white">AI &amp; Voice Chat</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Text &amp; Mic • EN / HI / KN</p>
+            </div>
+          </Link>
+
           <Link
             href="/composer"
             className="glass-card p-4 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/30 hover:border-indigo-400 transition-all flex items-center gap-3.5 group"
@@ -316,7 +360,7 @@ export default function DashboardPage() {
             </div>
             <div>
               <p className="text-xs font-bold text-slate-900 dark:text-white">New Message</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">AI Voice • KN / EN / HI</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Scripts, SMS &amp; Email</p>
             </div>
           </Link>
 
@@ -342,7 +386,7 @@ export default function DashboardPage() {
             </div>
             <div>
               <p className="text-xs font-bold text-slate-900 dark:text-white">Schedule Call</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Pick Time & Language</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Pick Time &amp; Language</p>
             </div>
           </Link>
         </div>
@@ -377,6 +421,170 @@ export default function DashboardPage() {
             icon={AlertTriangle}
             color="rose"
           />
+        </div>
+
+        {/* Smart Dashboard Row: Usage Statistics Chart, Notifications & Recent Conversations */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Real API Usage Statistics (7-day trend) */}
+          <div className="lg:col-span-5 glass-card p-6 rounded-3xl border border-slate-200/90 dark:border-slate-800/80 shadow-card space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200/70 dark:border-slate-800/70">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center">
+                  <BarChart3 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Usage Statistics</h3>
+                  <p className="text-[10px] text-slate-400">7-day live call activity from database</p>
+                </div>
+              </div>
+              {analytics && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  {analytics.completion_rate_percent}% completion
+                </span>
+              )}
+            </div>
+
+            {analytics && analytics.activity_trend && analytics.activity_trend.length > 0 ? (
+              <>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={analytics.activity_trend} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.18} />
+                      <XAxis
+                        dataKey="date"
+                        tick={{ fontSize: 10, fill: "#94a3b8" }}
+                        tickFormatter={(val: string) => val.slice(5)}
+                      />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: "12px",
+                          fontSize: "11px",
+                          border: "1px solid rgba(148,163,184,0.25)",
+                        }}
+                      />
+                      <Bar dataKey="calls_scheduled" name="Scheduled" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="calls_completed" name="Completed" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="calls_failed" name="Failed" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                  <span>All-time calls: <strong className="text-slate-900 dark:text-white">{analytics.total_calls_all_time}</strong></span>
+                  <span>Avg duration: <strong className="text-slate-900 dark:text-white">{analytics.average_duration_seconds}s</strong></span>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-slate-500 py-10 text-center">
+                No call analytics recorded yet. Metrics update automatically as you schedule and complete calls.
+              </p>
+            )}
+          </div>
+
+          {/* Live Notifications */}
+          <div className="lg:col-span-4 glass-card p-6 rounded-3xl border border-slate-200/90 dark:border-slate-800/80 shadow-card space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200/70 dark:border-slate-800/70">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 flex items-center justify-center">
+                  <Bell className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Notifications</h3>
+                  <p className="text-[10px] text-slate-400">Real call, schedule &amp; delivery alerts</p>
+                </div>
+              </div>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                {notifications.length}
+              </span>
+            </div>
+
+            {notifications.length === 0 ? (
+              <p className="text-xs text-slate-500 py-10 text-center">
+                All caught up — no pending alerts right now.
+              </p>
+            ) : (
+              <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
+                {notifications.map((n) => (
+                  <Link
+                    key={n.id}
+                    href={n.href || "/dashboard"}
+                    className="block p-3 rounded-2xl border border-slate-200/70 dark:border-slate-800/70 bg-white/50 dark:bg-slate-900/40 hover:border-brand-300 transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                          n.severity === "error"
+                            ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                            : n.severity === "success"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                        }`}
+                      >
+                        {n.category}
+                      </span>
+                      <span className="text-[10px] text-slate-400">{formatRelativeTime(n.timestamp)}</span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white mt-1 truncate">{n.title}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{n.message}</p>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Recent AI Conversations */}
+          <div className="lg:col-span-3 glass-card p-6 rounded-3xl border border-slate-200/90 dark:border-slate-800/80 shadow-card space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200/70 dark:border-slate-800/70">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-purple-50 dark:bg-purple-950/50 text-purple-600 flex items-center justify-center">
+                  <MessageSquare className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">AI Chats</h3>
+                  <p className="text-[10px] text-slate-400">Recent threads</p>
+                </div>
+              </div>
+              <Link href="/assistant" className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline">
+                Open
+              </Link>
+            </div>
+
+            {recentConversations.length === 0 ? (
+              <div className="py-8 text-center space-y-2">
+                <p className="text-xs text-slate-500">No assistant chats yet.</p>
+                <Link
+                  href="/assistant"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold text-white bg-brand-600 hover:bg-brand-500"
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  <span>Start Chat</span>
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
+                {recentConversations.map((conv) => (
+                  <Link
+                    key={conv.id}
+                    href="/assistant"
+                    className="block p-3 rounded-2xl border border-slate-200/70 dark:border-slate-800/70 bg-white/50 dark:bg-slate-900/40 hover:border-brand-300 transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold uppercase text-brand-600 dark:text-brand-400">
+                        {conv.language} • {conv.message_count} msgs
+                      </span>
+                      <span className="text-[10px] text-slate-400">{formatRelativeTime(conv.updated_at)}</span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5">{conv.title}</p>
+                    {conv.last_message_preview && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
+                        {conv.last_message_preview}
+                      </p>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Two Column Grid: Upcoming Calls & Recent Activity */}
