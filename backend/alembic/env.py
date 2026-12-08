@@ -1,4 +1,5 @@
 import asyncio
+import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -19,7 +20,7 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
-    url = settings.DATABASE_URL
+    url = os.environ.get("DATABASE_URL") or settings.DATABASE_URL
     if url.startswith("postgresql://"):
         url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
     elif url.startswith("sqlite:///") and not url.startswith("sqlite+aiosqlite:///"):

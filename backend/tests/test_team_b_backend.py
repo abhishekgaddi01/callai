@@ -488,3 +488,41 @@ def test_in_memory_rate_limiter_enforces_limit():
         limiter.check("test:user1", max_requests=2, window_seconds=60)
     assert exc_info.value.status_code == 429
     assert int(exc_info.value.headers["Retry-After"]) >= 1
+
+
+def test_arq_worker_settings_and_native_tzdata_dst():
+    from zoneinfo import ZoneInfo
+    from backend.app.worker.scheduler import WorkerSettings
+
+    assert len(WorkerSettings.functions) == 1
+    assert len(WorkerSettings.cron_jobs) == 1
+    assert WorkerSettings.redis_settings.host == "localhost"
+
+    # Verify native IANA tzdata works on Windows including US Eastern DST transition
+    ny_tz = ZoneInfo("America/New_York")
+    assert isinstance(ny_tz, ZoneInfo)
+    winter_rule = AutomationRule(
+        user_id=1,
+        title="DST Winter",
+        action_type="CALL",
+        frequency="daily",
+        run_time_local="09:00",
+        timezone="America/New_York",
+        calling_window_start="08:00",
+        calling_window_end="20:00",
+    )
+    summer_rule = AutomationRule(
+        user_id=1,
+        title="DST Summer",
+        action_type="CALL",
+        frequency="daily",
+        run_time_local="09:00",
+        timezone="America/New_York",
+        calling_window_start="08:00",
+        calling_window_end="20:00",
+    )
+    winter_next = compute_next_run_at(winter_rule, after_utc=datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc))
+    summer_next = compute_next_run_at(summer_rule, after_utc=datetime(2026, 7, 15, 10, 0, tzinfo=timezone.utc))
+    # 09:00 EST is 14:00 UTC in winter; 09:00 EDT is 13:00 UTC in summer
+    assert winter_next.hour == 14
+    assert summer_next.hour == 13

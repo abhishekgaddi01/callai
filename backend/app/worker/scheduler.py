@@ -1,6 +1,8 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
+from arq import cron
+from arq.connections import RedisSettings
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -149,6 +151,14 @@ async def process_due_scheduled_calls():
 async def arq_run_scheduler_tick(ctx):
     """ARQ-compatible task entrypoint when running with Redis/ARQ workers."""
     await process_due_scheduled_calls()
+
+
+class WorkerSettings:
+    """ARQ worker configuration (`arq backend.app.worker.scheduler.WorkerSettings`)."""
+
+    functions = [arq_run_scheduler_tick]
+    cron_jobs = [cron(arq_run_scheduler_tick, second={0, 15, 30, 45})]
+    redis_settings = RedisSettings.from_dsn(settings.REDIS_URL)
 
 
 async def run_scheduler_loop(poll_interval_seconds: int = 15):

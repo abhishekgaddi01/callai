@@ -51,10 +51,10 @@
   - Only authorized confirmation endpoint to execute staged `PENDING_CONFIRMATION` side-effect actions.
   - Enforces caller ownership (`404` otherwise), single execution (`409` on replay), expiration (`410`), and active `ConsentRecord` (`403` on revoked consent).
 - **`GET /api/v1/automations`**, **`POST /api/v1/automations`**, **`POST /api/v1/automations/{rule_id}/toggle`**, **`DELETE /api/v1/automations/{rule_id}`** (`automations.py`)
-  - Supports `daily`, `weekly`, and `monthly` schedules using Python `zoneinfo` IANA timezones and calling windows (`calling_window_start`..`calling_window_end`).
-  - `automation_worker.py` & `scheduler.py` enforce `last_run_key` duplicate prevention, calling-window deferral, retry backoff on transient call dispatch errors, and recovery of stale `INITIATING` jobs.
+  - Supports `daily`, `weekly`, and `monthly` schedules using Python `zoneinfo` + `tzdata` native IANA DST timezones and calling windows (`calling_window_start`..`calling_window_end`).
+  - `automation_worker.py` & `scheduler.py` enforce `last_run_key` duplicate prevention, calling-window deferral, retry backoff on transient call dispatch errors, recovery of stale `INITIATING` jobs, and full `arq` `WorkerSettings` (`cron(arq_run_scheduler_tick, second={0, 15, 30, 45})` with `RedisSettings.from_dsn(settings.REDIS_URL)`).
 
 ## 6. Database Schema & Migrations
 
 - Additive SQLAlchemy models: `PendingAction` (`pending_actions`), `AutomationRule` (`automation_rules`), plus `idempotency_key`, `retry_count`, and `max_retries` columns on `communication_deliveries`.
-- Initialized Alembic configuration (`backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/versions/0001_callmate_2_0_schema.py`) alongside safe startup `init_db` DDL checks for both SQLite and PostgreSQL without data loss.
+- Initialized Alembic configuration (`backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/versions/0001_callmate_2_0_schema.py`) verified against both live SQLite (`upgrade head`) and PostgreSQL offline DDL generation alongside `backend/app/core/check_database.py`.
